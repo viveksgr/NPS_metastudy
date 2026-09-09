@@ -5,7 +5,7 @@ addpath('\\dartfs-hpc.dartmouth.edu\rc\lab\C\CANlab\labdata\projects\canlab_sing
 
 %% Behavioral Datasets
 % Non Placebo studies
-ColNames_mat = load('C:\Users\sgrvi\Dartmouth College Dropbox\Vivek Sagar\Sagar_2025_Pain_Intervention_Meta_Analysis_PIMA\Data\Postprocessing\labels_update8.mat');
+ColNames_mat = load('C:\Users\sgrvi\Dartmouth College Dropbox\Vivek Sagar\Sagar_2025_Pain_Intervention_Meta_Analysis_PIMA\Data\Postprocessing\labels_update9.mat');
 ColNames = ColNames_mat.ColNames;
 Group_labels = ColNames_mat.Group_labels;
 
@@ -19,20 +19,20 @@ studydir2 = 'C:\Users\sgrvi\Dartmouth College Dropbox\Vivek Sagar\Sagar_2025_Pai
 
 % Behavioral
 % ccode = {[1],[3],[4],[21],[1],[11,12],[1],[1:2],[15:17],[9],[19],[1],[3],[1:2],[1],[1],[1],[1],[1]}';
-ccode = {[1],[3],[4],[21],[1],[12],[1:2],[1],[1:2],[17],[9],[19],[1],[3],[1:2],[1],[1],[1],[1],[1],[1]}';
+ccode = {[1],[3],[4],[21],[1],[12],[1:2],[1],[1:2],[17],[9],[19],[1],[3],[1:2],[1:2],[1],[1],[1],[1],[1],[1]}';
 
 % Imaging
 % idx_vec = [-1 1 1 1 -1 -1 1 1 1 1 -1 -1 -1 -1 1 1 1 -1 -1 1 -1 1 1 1]'; % 1 = low pain - high pain
-idx_vec = [-1 1 1 1 -1 1 1 1 1 1 1 -1 -1 1 1 1 -1 -1 1 -1 1 1 1 1]';    % 1 = low pain - high pain
+idx_vec = [-1 1 1 1 -1 1 1 1 1 1 1 -1 -1 1 1 1 -1 -1 1 1 1 -1 1 1 1 1]';    % 1 = low pain - high pain
 
 % Idx = {[1], [1], [1], [2], [1], [5:6], [1], [1:2], [1:3], [1],[1], [1], [1], [1:2], [1],[2],[1],[1],[1]}';
-Idx = {[1], [1], [1], [2], [1], [6], [1:2], [1], [1:2], [3], [1],[1], [1], [1], [1:2], [1],[2],[1],[1],[1],[1]}';
-
+Idx = {[1], [1], [1], [2], [1], [6], [1:2], [1], [1:2], [3], [1],[1], [1], [1], [1:2], [1:2],[1],[2],[1],[1],[1],[1]}';
+nplac = 17;
 %% Behavioral
 [BigDat, ~] = NPSMS_harvest_canlab_cols(studydir, ccode, 55);
 
 % Placebo studies
-ccode2 = num2cell(ones(1,16));
+ccode2 = num2cell(ones(1,nplac));
 [BigDat2, ~] = NPSMS_harvest_canlab_cols(studydir2, ccode2, 461);
 BigDat = cat(2,BigDat, BigDat2);
 lastRow = find(any(~isnan(BigDat),2), 1, 'last');
@@ -67,7 +67,7 @@ for ii=1:length(st_vec_ind)
         st_vec(kk)=ii;
     end
 end
-st_vec = cat(2,st_vec,st_vec(end)+1:st_vec(end)+16);
+st_vec = cat(2,st_vec,st_vec(end)+1:st_vec(end)+nplac);
 
 % Dummy contrast
 C = group_id;
@@ -82,7 +82,7 @@ for ii = 1:ncontrast
 end
 
 % Zunhammer studies
-Idx2 = num2cell(ones(16,1));
+Idx2 = num2cell(ones(nplac,1));
 [BigDat_f2] = harvest_canlab_funccols(studydir2, Idx2);
 ncontrast = numel(BigDat_f2);
 for ii = 1:ncontrast
@@ -125,8 +125,13 @@ data_cell2 = cellfun(fun, data_cell, 'UniformOutput', false); % CSF removal on u
 
 % GLM
 [tmap_iv, pmap_iv, df,ts] = voxelwiseLM(data_cell2, C, st_vec, 1);
+tmap_iv.dat(and(tmap_iv.dat<ts(1),tmap_iv.dat>-ts(2)))=0;
 tmpl = image_vector('image_names', 'fmriprep20_template.nii');
 tiv_rs = resample_space(tmap_iv, tmpl);
+plot_contrast_montage(tiv_rs,'ts',ts)
+% z=zscore(maps(k,:)'); zt=z; zt(abs(z)<cfg.zthr)=0; obj=template; obj.dat=zt; obj=resample_space(obj,tmpl);
+
+o2 = montage(obj,'compact2','noverbose')
 
 mapmin = min(tiv_rs.dat(:), [], 'omitnan');
 mapmax = max(tiv_rs.dat(:), [], 'omitnan');
@@ -187,16 +192,18 @@ cohensD = cohensD_table_wrapper(Sgn_dat.NPS,'Center','mean');
     'ShowLegend', true,...
     'ShowXlabel', true ,...
     'GroupGap',1,...
+    'RawData', Sgn_dat.NPS, ...
     'FigureTitle',labels{1});
 
 eval(sprintf('cohensD2 = cohensD_table_wrapper(Sgn_dat.%s);',labels{2}))
 [figOut, ~] = plotCohensD_byGroup(cohensD2(ord,:), Group_labels(ord), ...
     ...         % tells function to plot into this subplot
     'Colors', cl_mat, ...        % supply full color matrix matching canonical labels
-    'Sorting', true, ...
+    'Sorting', false, ...
     'ShowLegend', true,...
     'ShowXlabel', true ,...
     'GroupGap',1,...
+    'RawData', Sgn_dat.SIIPS, ...
     'FigureTitle',labels{2});
 
 % NPS vs SIIPS
@@ -208,7 +215,7 @@ plotCohensD_bivariate_byGroup(cohensD, cohensD2,Group_labels, ...
 % [d,p,stats] = manova1([-cohensD.d, -cohensD2.d],Group_labels);
 
 % Pain ratings
-cohensD_rawpain = cohensD_table_wrapper(BigDat_n);
+cohensD_rawpain = cohensD_table_wrapper(-BigDat_n);
 cohensD_rawpain.Name = cohensD.Name;
 [figOut, ord] = plotCohensD_byGroup(cohensD_rawpain, Group_labels, ...
     ...         % tells function to plot into this subplot
@@ -217,7 +224,10 @@ cohensD_rawpain.Name = cohensD.Name;
     'ShowLegend', true,...
     'ShowXlabel', true ,...
     'GroupGap',1,...
+    'RawData', -BigDat_n, 'SortDirection', 'descend',...
     'FigureTitle','Pain score');
+
+[fig, summary] = plotGroupSubjectPie(cohensD, Group_labels, cl_mat, 'FigureTitle', 'NPS: subjects per group');
 
 % NPS vs Pain
 plotCohensD_bivariate_byGroup(cohensD,cohensD_rawpain, Group_labels, ...
@@ -254,10 +264,10 @@ SIIPS_sc(isnan(SIIPS_sc))=[];
 
 % Basic NPS
 tbl.NPS = zscore(NPS_sc);
-lme2 = fitlme(tbl, 'NPS ~ -1+ Conditioning + Mindfulness + Control + Placebo + Cognitive + Placebo_C + Remifentanil + Social + PCalib + (1|StudyID)');
+lme2 = fitlme(tbl, 'NPS ~ -1+ Conditioning + Mindfulness + Control + Placebo + Cognitive + Placebo_C + Remifentanil + Social + (1|StudyID)');
 disp(lme2);
 [~,~,stats] = fixedEffects(lme2,'dfmethod','satterthwaite')
-plotFixedEffects(stats(1:8,:), cl_mat,'specialIntercept', false)
+plotFixedEffects(stats(1:8,:), cl_mat, 'specialIntercept', false, 'Model', lme2, 'PlotType', 'violin','ShowSubjects', true,'ViolinWidth' , 0.30)
 
 % 
 % X = designMatrix(lme2, 'Fixed');
@@ -265,10 +275,10 @@ plotFixedEffects(stats(1:8,:), cl_mat,'specialIntercept', false)
 
 % Basic SIIPS
 tbl.SIIPS = zscore(SIIPS_sc);
-lme2 = fitlme(tbl, 'SIIPS  ~ -1+ Conditioning + Mindfulness + Control + Cognitive + Placebo_C + Remifentanil + Social + Placebo  + PSite + (1|StudyID)');
+lme2 = fitlme(tbl, 'SIIPS  ~ -1+ Conditioning + Mindfulness + Control + Cognitive + Placebo_C + Remifentanil + Social + Placebo + (1|StudyID)');
 disp(lme2);
 [~,~,stats] = fixedEffects(lme2,'dfmethod','satterthwaite')
-plotFixedEffects(stats(1:8,:), cl_mat,'specialIntercept', false)
+plotFixedEffects(stats(1:8,:), cl_mat,'specialIntercept', false, 'Model', lme2, 'PlotType', 'violin','ShowSubjects', true,'ViolinWidth' , 0.30)
 
 % NPS~SIIPS 
 lme2 = fitlme(tbl, ['NPS ~ -1+ Conditioning + Mindfulness + Control + Cognitive + Placebo_C + Remifentanil + Social + Placebo +' ...
@@ -276,7 +286,7 @@ lme2 = fitlme(tbl, ['NPS ~ -1+ Conditioning + Mindfulness + Control + Cognitive 
 disp(lme2);
 [~,~,stats] = fixedEffects(lme2,'dfmethod','satterthwaite')
 plotFixedEffects(stats(9:end,:), cl_mat,'specialIntercept', false)
-
+plotInteractionSlopes(stats(9:end,:), cl_mat, 'Model', lme2)
 % % Regressed regression with JKCorr
 % tbl.NPS = (NPS_sc_reg);
 % lme2 = fitlme(tbl, 'NPS ~ 1+ Label_Conditioning + Label_Mindfulness + Label_Cognitive + Label_Placebo_ + Label_Remifentanil + Label_Social + (1|StudyID)');
@@ -315,7 +325,7 @@ num2(rem_st)=[];
 [tbl2, X, groupVec, varNames, info] = createMixedDesignFullDummyTable(grp2, num2);
 
 % Fixed effect
-tbl2.pain = pain_sc;
+tbl2.pain = -pain_sc;
 tbl2.NPS = zscore(NPS_scr);
 tbl2.SIIPS = zscore(SIIPS_scr)
 lme2 = fitlme(tbl2, 'pain ~ -1+ NPS + SIIPS + (1|StudyID)');
@@ -324,10 +334,10 @@ disp(lme2);
 cl = lines(3);
 plotFixedEffects(stats, cl,'specialIntercept', false)
 
-lme2 = fitlme(tbl2, 'pain ~ -1+ Conditioning + Mindfulness + Control + Cognitive + Placebo_C + Remifentanil + Social + Placebo + PCalibration+ (1|StudyID)');
+lme2 = fitlme(tbl2, 'pain ~ -1+ Conditioning + Mindfulness + Control + Cognitive + Placebo_C + Remifentanil + Social + Placebo + (1|StudyID)');
 disp(lme2);
 [~,~,stats] = fixedEffects(lme2,'dfmethod','satterthwaite')
-plotFixedEffects(stats(1:8,:), cl_mat,'specialIntercept', false)
+plotFixedEffects(stats(1:8,:), cl_mat,'specialIntercept', false,'specialIntercept', false, 'Model', lme2, 'PlotType', 'violin','ShowSubjects', true,'ViolinWidth' , 0.30)
 
 lme2 = fitlme(tbl2, ['pain ~ -1+ Conditioning + Mindfulness + Control + Cognitive + Placebo_C + Remifentanil + Social + Placebo +' ...
     'NPS:Conditioning + NPS:Mindfulness + NPS:Control + NPS:Cognitive + NPS:Placebo_C + NPS:Remifentanil + NPS:Social + NPS:Placebo +'...
@@ -369,7 +379,7 @@ idx_pos = roi_means>ts(1);
 idx_neg = roi_means<-ts(2);
 % idx_pos = roi_means>3.1;
 % idx_neg = roi_means<-3.1;
-idx_n = 1:length(atlas.labels);
+idx_n = 1:length(atlas.labels); 
 idx = [idx_n(idx_pos) idx_n(idx_neg)];
 
 studymeans = cellfun(@(x) mean(x),contrastCells,'UniformOutput',false);
@@ -521,12 +531,12 @@ disp(lme_grp);
 [~,~,stats] = fixedEffects(lme_grp,'dfmethod','satterthwaite');
 plotFixedEffects(stats(9:end,:),  cl_mat,'specialIntercept', false)
 
-lme_grp = fitlme(tbl2, ...
-    ['CPos ~ 1 + CNeg +' ...
-     '(1|StudyID)']);
-disp(lme_grp);
-[~,~,stats] = fixedEffects(lme_grp,'dfmethod','satterthwaite');
-plotFixedEffects(stats(9:end,:), cl_mat2 )
+% lme_grp = fitlme(tbl2, ...
+%     ['CPos ~ 1 + CNeg +' ...
+%      '(1|StudyID)']);
+% disp(lme_grp);
+% [~,~,stats] = fixedEffects(lme_grp,'dfmethod','satterthwaite');
+% plotFixedEffects(stats(9:end,:), cl_mat2 )
 
 lme_grp = fitlme(tbl2, ...
     ['pain ~ -1 + ' ...
@@ -570,37 +580,13 @@ lme_grp = fitlme(tbl2, ...
 disp(lme_grp);
 [~,~,stats] = fixedEffects(lme_grp,'dfmethod','satterthwaite');
 plotFixedEffects(stats, cl_mat,'specialIntercept', false)
-
+idx_master = tbl2.StudyID; 
 %% Neural ROIs
-% Apply parcellation
-atlasname = 'canlab2024_coarse_fmriprep20_2mm';
-atlas = load_atlas(atlasname);
-f_correct = cell(1,length(data_cell2));
-[contrastCells] = apply_parc_contrasiobj(data_cell2,atlas,f_correct);  
-nstud = length(data_cell2);
-c_map = extract_roi_averages(tmap_iv, atlas);
-roi_means = zeros(1,length(atlas.labels));
-for nn=1:length(atlas.labels); roi_means(nn)=median(c_map(nn).dat); end
-
-idx_pos = roi_means>ts(1);
-idx_neg = roi_means<-ts(2);
-% idx_pos = roi_means>3.1;
-% idx_neg = roi_means<-3.1;
-idx_n = 1:length(atlas.labels);
-idx = [idx_n(idx_pos) idx_n(idx_neg)];
-
-studymeans = cellfun(@(x) mean(x),contrastCells,'UniformOutput',false);
-studysem = cellfun(@(x) std(x)./sqrt(size(x,1)),contrastCells,'UniformOutput',false);
-
-studymean_reg_ = vertcat(studymeans{:});
-studysem_reg_ = vertcat(studysem{:});
-studymean_reg = studymean_reg_(:,idx);
-studymean_corr = corrcoef(studymean_reg);
 
 % studywise perm
 stats = clusterdata_permtest(studymean_corr, ...
-    'k', 2:7, ...
-    'distancemetric', 'correlation', ...
+    'k', 2:12, ...
+    'distancemetric', 'euclidean', ...
     'linkagemethod', 'average', ...
     'reducedims', true, ...
     'nperm', 100, ...
@@ -628,84 +614,77 @@ crosstab_cluster_overlap(idx_id,stats.all_cluster_labels(:,k_picker-1),  'name1'
  
 % C 3 is pos
 idx_1 = false(1,length(idx_n));
-idx_1(idx(stats.all_cluster_labels(:,2)==1)) = true;
+idx_1(idx(stats.all_cluster_labels(:,3)==1)) = true;
 idx_2 = false(1,length(idx_n));
-idx_2(idx(stats.all_cluster_labels(:,2)==2)) = true;
+idx_2(idx(stats.all_cluster_labels(:,3)==2)) = true;
 idx_3 = false(1,length(idx_n));
-idx_3(idx(stats.all_cluster_labels(:,2)==3)) = true; % Positive
+idx_3(idx(stats.all_cluster_labels(:,3)==3)) = true; % Positive
+idx_4 = false(1,length(idx_n));
+idx_4(idx(stats.all_cluster_labels(:,3)==4)) = true; % Positive
+% idx_5 = false(1,length(idx_n));
+% idx_5(idx(stats.all_cluster_labels(:,4)==5)) = true; % Positive
 
-% llist_pos = atlas.label_descriptions(idx_pos);
-% sum(ismember(atlas.label_descriptions(idx_1),llist_pos))
-
-idx_pos2 = idx_3;
-% idx_neg2 = or(idx_1,idx_2);
-
-idx_pos2 = idx_1;
-idx_neg2 = or(idx_2,idx_2);
-
-cohensD_pos = cohensD;
-cohensD_pos.d = -median(studymean_reg_(:,idx_pos2),2);
-cohensD_pos.SE = median(studysem_reg_(:,idx_pos2),2);
-
-cohensD_neg = cohensD;
-cohensD_neg.d = -median(studymean_reg_(:,idx_neg2),2);
-cohensD_neg.SE = median(studysem_reg_(:,idx_neg2),2);
-
-% PosvNeg
-plotCohensD_bivariate_byGroup(cohensD_pos,cohensD_neg, Group_labels, ...
-    'GroupRegions', true, 'color',cl_mat,'GroupRegionStyle', 'ellipse','GroupRegionAlpha', 0.08,'XLabel','Pos Axis','YLabel','Neg Axis');
-
-% % cohensD_neg.d = -(median(studymean_reg_(:,idx_neg),2));
-% plotCohensD_bivariate_byGroup(cohensD_pos,cohensD_neg, Group_labels, ...
-%     'GroupRegions', true, 'GroupRegionStyle', 'ellipse','GroupRegionAlpha', 0.08,'XLabel','Pos','YLabel','Neg');
-
-% Circstats
-% results = classify_activation_pattern(cohensD_pos.d, cohensD_neg.d, Group_labels);
-results = classify_activation_pattern_v2( ...
-    cohensD_pos.d, cohensD_pos.SE, ...
-    cohensD_neg.d, cohensD_neg.SE, ...
-    Group_labels,'color',cl_mat);
-[d,p,stats2] = manova1([cohensD_pos.d, cohensD_neg.d],Group_labels);
-
-% postStats = manovaPairwisePostHoc(Y, Group_labels, 'Adjust', 'holm');
-% cl_mat = lines(numel(postStats.Estimate));
-% plotFixedEffects(postStats, cl_mat);
-
-% Circstats - placebo
-results = classify_activation_pattern_v2( ...
-    cohensD_pos.d, cohensD_pos.SE, ...
-    cohensD_neg.d, cohensD_neg.SE, ...
-    pl_labels_list,'color',cl_mat);
-
-% Corr with raw pain?
-plotCohensD_bivariate_byGroup(cohensD_pos,cohensD_rawpain, Group_labels, ...
-    'GroupRegions', true, 'color',cl_mat,'GroupRegionStyle', 'ellipse','GroupRegionAlpha', 0.08,'XLim', [-0.3 0.6], 'YLim', [-3 0.2], 'XLabel','Pos Axis','YLabel','Pain Score');
-
-% Corr with raw pain?
-plotCohensD_bivariate_byGroup(cohensD_neg,cohensD_rawpain, Group_labels, ...
-    'GroupRegions', true, 'GroupRegionStyle', 'ellipse','GroupRegionAlpha', 0.08,'XLim', [-0.3 0.6], 'YLim', [-3 0], 'XLabel','Neg Axis','YLabel','Pain Score');
 
 setid = setdiff(1:length(contrastCells),rem_st);
 CMain = vertcat(contrastCells{setid});
 C1 = CMain(:,idx_1);
 C2 = CMain(:,idx_2);
 C3 = CMain(:,idx_3);
+C4 = CMain(:,idx_4);
+% C5 = CMain(:,idx_5);
 
 tbl2.C1 = zscore(mean(C1,2));
 tbl2.C2 = zscore(mean(C2,2));
 tbl2.C3 = zscore(mean(C3,2));
+tbl2.C4 = zscore(mean(C4,2));
+% tbl2.C5 = zscore(mean(C5,2));
+
+tbl2.StudyID = StudyID(idx_master);
+
 % % Cluster map
-% idx_vec = zeros(1,length(idx_n));
-% kmax = 3;
-% for ii = 1:kmax
-% idx_vec(idx(stats.all_cluster_labels(:,kmax-1)==ii)) =ii;
-% end
-% 
+idx_vec = zeros(1,length(idx_n));
+kmax = 3;
+for ii = 1:kmax
+idx_vec(idx(stats.all_cluster_labels(:,kmax-1)==ii)) =ii;
+end
+
 % idx_vec(idx_vec==3)=0;
 % idx_vec(idx_vec==1)=3;
 % 
-% atlas    = load_atlas('canlab2024_coarse_fmriprep20_2mm');
-% tiv_rs   = roi_vector_to_image_vector(atlas, idx_vec);
+atlas    = load_atlas('canlab2024_coarse_fmriprep20_2mm');
+tiv_rs   = roi_vector_to_image_vector(atlas, idx_vec);
 % plot_signed_threshold(tiv_rs, 0.1);
 % 
 % montage(tiv_rs)
+
+% one RGB row per discrete value (0 stays transparent background)
+cmap = [0.85 0.30 0.30;    % value 1
+        0.30 0.65 0.40;    % value 2
+        0.30 0.50 0.85;    % value 3
+        0.95 0.75 0.20];   % value 4
+
+o2 = canlab_results_fmridisplay([], 'montagetype','compact2','noverbose');  % empty montage
+
+for k = 1:4
+    mk = tiv_rs;
+    mk.dat = double(tiv_rs.dat == k);          % binary mask for value k
+    o2 = addblobs(o2, region(mk), 'color', cmap(k,:), 'noverbose');
+end
+
+delete(findobj(gcf,'Type','colorbar'));   
+
+%% Decoding analyses
+% % Bar 2: same, averaged within each intervention (all pairs containing it).
+% % Dashed red line = isotropy reference b_iso = (k-1)*a.
+% addpath('common_functions');
+% S = load('datamat.mat'); cl_mat = S.cl_mat;
+% 
+% R = run_test1('MODE','all','COORDS',{'C1','C2','C3'},'N_PERM',2000,'N_BOOT',1000);
+% 
+% plotTest1AB(R, cl_mat, 'Test 1 - on-axis vs null-space separation (all pairs)');
+% exportgraphics(gcf, 'fig_test1_ab_overall.png', 'Resolution', 200);
+% 
+% plotTest1AB(R, cl_mat, 'Test 1 - separation split by intervention', 'byGroup', true);
+% exportgraphics(gcf, 'fig_test1_ab_bygroup.png', 'Resolution', 200);
+% 
+% disp('test1 figures written');

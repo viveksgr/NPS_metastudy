@@ -33,6 +33,8 @@ function R = run_test2(varargin)
 
 p = inputParser;
 addParameter(p,'MAT','datamat.mat');
+addParameter(p,'MODE','loso');            % 'loso' (honest) or 'cv'/'rcv' (random CV)
+addParameter(p,'KFOLD',5);
 addParameter(p,'COORDS',{'C1','C2','C3'});
 addParameter(p,'N_PERM',500);
 addParameter(p,'N_RAND',200);
@@ -41,6 +43,8 @@ addParameter(p,'PRIOR','uniform');
 addParameter(p,'RNG_SEED',7);
 parse(p,varargin{:});
 cfg = p.Results; rng(cfg.RNG_SEED);
+isLOSO = strcmpi(cfg.MODE,'loso');
+modeLabel = ternary(isLOSO,'LOSO',sprintf('%d-fold random CV',cfg.KFOLD));
 
 GRP = {'Cognitive','Conditioning','Control','Mindfulness', ...
        'Placebo','Placebo_C','Remifentanil','Social'};
@@ -54,20 +58,31 @@ sid = categorical(T.StudyID);
 X   = T{:,C};
 
 fprintf('=== TEST 2: decode from the null space ===\n');
-fprintf('COORDS={%s} (k=%d, null dim=%d) | LOSO | %s priors | seed %d\n\n', ...
-    strjoin(C,','), k, k-1, cfg.PRIOR, cfg.RNG_SEED);
+fprintf('COORDS={%s} (k=%d, null dim=%d) | %s | %s priors | seed %d\n\n', ...
+    strjoin(C,','), k, k-1, modeLabel, cfg.PRIOR, cfg.RNG_SEED);
 
 studies = categories(removecats(sid));
 nS = numel(studies);
 
+% ---------------- fold definition: study-out (LOSO) or stratified k-fold -----
+if isLOSO
+    foldTe = arrayfun(@(s) (sid==studies{s}), 1:nS, 'UniformOutput',false);
+else
+    cvp = cvpartition(removecats(g),'KFold',cfg.KFOLD);   % stratified over groups
+    foldTe = arrayfun(@(f) test(cvp,f), 1:cvp.NumTestSets, 'UniformOutput',false);
+end
+nF = numel(foldTe);
+
 % ---------------- pass 1: per-fold geometry (cached) ----------------
+% Geometry (whitening + readout) is fit train-only with the TRUE labels once,
+% then reused for the permutation null (which only shuffles decoding labels).
 F = struct('tr',{},'te',{},'Ztr',{},'Zte',{},'what',{},'Nb',{});
-wAll = nan(nS,k);
-for s = 1:nS
-    te = (sid==studies{s}); tr = ~te;
+wAll = nan(nF,k);
+for f = 1:nF
+    te = foldTe{f}(:); tr = ~te;
     if numel(categories(removecats(g(tr)))) < 2, continue; end
 
-    % standardize on training studies only
+    % standardize on training rows only
     mu = mean(X(tr,:),1); sg = std(X(tr,:),0,1); sg(sg==0)=1;
     Xtr = (X(tr,:)-mu)./sg;  Xte = (X(te,:)-mu)./sg;
 
@@ -81,9 +96,9 @@ for s = 1:nS
     Nb   = null(what');                       % k x (k-1) orthonormal
 
     F(end+1) = struct('tr',tr,'te',te,'Ztr',Ztr,'Zte',Zte,'what',what,'Nb',Nb); %#ok<AGROW>
-    wAll(s,:) = what';
+    wAll(f,:) = what';
 end
-fprintf('fitted %d LOSO folds. mean w_hat = [%s]\n', numel(F), ...
+fprintf('fitted %d %s folds. mean w_hat = [%s]\n', numel(F), modeLabel, ...
     strjoin(compose('%+.3f', mean(wAll,1,'omitnan')),', '));
 fprintf('w_hat stability across folds (SD): [%s]\n\n', ...
     strjoin(compose('%.3f', std(wAll,0,1,'omitnan')),', '));
@@ -156,7 +171,7 @@ fprintf('A_null vs rand-%dd   : %.3f vs %.3f\n', k-1, acc.null, mean(r2));
 
 R = struct('acc',acc,'perm',perm,'rand1',r1,'rand2',r2,'boot',bs, ...
            'accG',accG,'pG',pG,'permG',permG,'bootG',bsG,'sets',{sets}, ...
-           'GRP',{GRP},'w',wAll,'cfg',cfg);
+           'GRP',{GRP},'w',wAll,'mode',cfg.MODE,'cfg',cfg);
 end
 
 % ==================== helpers ====================

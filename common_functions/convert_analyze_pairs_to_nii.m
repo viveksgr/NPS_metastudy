@@ -1,5 +1,6 @@
 function convert_analyze_pairs_to_nii(inputDir, outputDir, overwriteExisting)
-% Convert Analyze .hdr/.img.gz image pairs in a folder to single-file .nii.
+% Convert Analyze .hdr/.img image pairs in a folder to single-file .nii.
+% Each .hdr may be paired with either a plain .img or a gzipped .img.gz.
 %
 % Usage:
 %   cd('C:\Users\sgrvi\Dartmouth College Dropbox\Vivek Sagar\Sagar_2025_Pain_Intervention_Meta_Analysis_PIMA\Data\subjectlevel\additional_studies_toinc\Roy2009\neg_vs_pos')
@@ -60,12 +61,15 @@ for iFile = 1:numel(hdrFiles)
     [~, baseName] = fileparts(hdrFiles(iFile).name);
     hdrPath = fullfile(inputDir, [baseName '.hdr']);
     gzPath = fullfile(inputDir, [baseName '.img.gz']);
+    imgPath = fullfile(inputDir, [baseName '.img']);
     tempHdrPath = fullfile(tempDir, [baseName '.hdr']);
     tempImgPath = fullfile(tempDir, [baseName '.img']);
     niiPath = fullfile(outputDir, [baseName '.nii']);
 
-    if ~isfile(gzPath)
-        error('Missing matching .img.gz for %s.', hdrPath);
+    hasGz = isfile(gzPath);
+    hasImg = isfile(imgPath);
+    if ~hasGz && ~hasImg
+        error('Missing matching .img.gz or .img for %s.', hdrPath);
     end
 
     if isfile(niiPath) && ~overwriteExisting
@@ -78,15 +82,22 @@ for iFile = 1:numel(hdrFiles)
         if isfile(tempImgPath)
             delete(tempImgPath);
         end
-        gunzip(gzPath, tempDir);
+        if hasGz
+            gunzip(gzPath, tempDir);         % .img.gz -> tempDir/baseName.img
+        else
+            copyfile(imgPath, tempImgPath);  % already-plain .img
+        end
     end
 
     fprintf('Converting %s -> %s\n', hdrFiles(iFile).name, niiPath);
     V = spm_vol(tempHdrPath);
     Y = spm_read_vols(V);
-    Vout = V;
-    Vout.fname = niiPath;
-    spm_write_vol(Vout, Y);
+    for v = 1:numel(V)              % V is a struct array for 4-D/multi-frame data
+        Vout = V(v);
+        Vout.fname = niiPath;
+        Vout.n = [v 1];            % frame index -> single 3-D or stacked 4-D .nii
+        spm_write_vol(Vout, Y(:,:,:,v));
+    end
 end
 
 fprintf('Done. NIfTI files are in: %s\n', outputDir);

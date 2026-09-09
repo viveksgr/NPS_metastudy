@@ -9,7 +9,7 @@ subj_dat = [];
 subj_nam = [];
 
 % Subject-level variables
-DAT.Subj_Level.names{1} = 'nature-indoor';   % cell array of names
+DAT.Subj_Level.names{1} = 'placebo-control';   % cell array of names
 DAT.Subj_Level.data  = subj_dat;               % numeric matrix (nSubjects x nVars)
 % if your table contains non-numeric columns (strings/cells), convert appropriately:
 % e.g. D.Subj_Level.data = [ numericCols ... ];
@@ -51,7 +51,9 @@ WO1 = nanmean(WO);
 WO1([11 19])=[];
 WO1 = WO1';
 
-wo = -(WH1+WO1-HH1-HO1);
+wo = ((HO1+WO1)-(HH1+WH1))/2;
+
+% wo = -(WH1+WO1-HH1-HO1);
 wh_subjs([11 19])=[];
 
 %% reslice
@@ -82,7 +84,7 @@ outFiles = realign_reslice_to_first(confiles, 'ResliceFirst', true);
 
 % load('data_frame.mat')
 % gather all subject contrast files (example pattern)
-confiles = dir(fullfile(pwd,'r*007.nii')); % adjust
+confiles = dir(fullfile(pwd,'s*.nii.gz')); % adjust
 % % build fullpaths cell
 confiles = fullfile({confiles.folder}, {confiles.name});
 % create fmri_data object (uses CanlabCore fmri_data constructor)
@@ -98,8 +100,8 @@ npsp = nps/std(nps,0);
 mean(npsp)
 1.96*std(npsp)/sqrt(length(npsp))
 
-fmriDat.dat = fmriDat.dat;
-fmriDat.source_notes = 'predict-uncontrol';
+fmriDat.dat = -fmriDat.dat;
+fmriDat.source_notes = 'LM-HM';
 DATA_OBJ_CON{1} = fmriDat;
 mkdir("fmri_data_objects_for_contrasts")
 save("fmri_data_objects_for_contrasts\contrast_data_objects.mat","DATA_OBJ_CON")
@@ -156,12 +158,12 @@ save("fmri_data_objects_for_contrasts\contrast_data_objects.mat","DATA_OBJ_CON")
 
 DAT = canlab_dataset();           % empty dataset object
 % Subject-level variables
-DAT.Subj_Level.names{1} = name_c;   % cell array of names
-DAT.Subj_Level.data  = beh_delta';               % numeric matrix (nSubjects x nVars)
+DAT.Subj_Level.names{1} = 'LM-HM';   % cell array of names
+DAT.Subj_Level.data  = -SCP.cue_HMvLM;               % numeric matrix (nSubjects x nVars)
 % if your table contains non-numeric columns (strings/cells), convert appropriately:
 % e.g. D.Subj_Level.data = [ numericCols ... ];
 % and keep text vars separately in D.Subj_Level.labels (or convert to categorical numeric codes)
-DAT.Subj_Level.subjects = subj_ids;   % it's useful to store subject ids
+DAT.Subj_Level.subjects = SCP.subject;   % it's useful to store subject ids
 
 mkdir("canlab_dataset_objects_for_pain_ratings")
 save("canlab_dataset_objects_for_pain_ratings\canlab_dataset.mat","DAT")

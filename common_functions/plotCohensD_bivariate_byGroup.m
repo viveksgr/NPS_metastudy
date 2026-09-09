@@ -27,18 +27,21 @@ function [fig, ax, stats] = plotCohensD_bivariate_byGroup(outTbl1, outTbl2, grou
 %   'ShowStatsBox'  - show slope, p, R^2 annotation on plot (default true)
 %   'ZeroLines'     - draw x=0 and y=0 reference lines (default true)
 %   'AxisEqual'     - force equal x/y scaling (default true)
-%   'GroupRegions'  - draw faded colored region per group (default false)
-%   'GroupRegionStyle' - 'hull' (convex hull of points) or 'ellipse'
-%                        (covariance-based ~95% coverage). Default 'hull'.
-%   'GroupRegionAlpha' - face transparency for group regions (default 0.15)
+%   'ErrorBarAlpha' - opacity of the bivariate error bars (default 0.15)
+%   'ShowManovaLine'- draw dashed line(s) along the direction(s) of significant
+%                     between-group separation from a one-way MANOVA on the
+%                     bivariate d's, through the grand centroid, only if the
+%                     omnibus test is significant (default true)
 %   'XLim'          - [xmin xmax], overrides auto-computed x-limits
 %   'YLim'          - [ymin ymax], overrides auto-computed y-limits
 %
 % OUTPUTS
 %   fig   - figure handle
 %   ax    - axes handle
-%   stats - struct with fields: slope, intercept, slope_SE, slope_p,
-%           slope_CI95, R2, n (based on OLS regression of y on x)
+%   stats - struct with OLS fields: slope, intercept, slope_SE, slope_p,
+%           slope_CI95, R2, n (regression of y on x); plus stats.manova with
+%           fields p (omnibus MANOVA), dim (# significant canonical dims),
+%           dirs (unit canonical directions), centroid (grand mean).
 
 % --- parse inputs
 p = inputParser;
@@ -55,11 +58,9 @@ addParameter(p,'RegressionLine',true,@islogical);
 addParameter(p,'ShowStatsBox',true,@islogical);
 addParameter(p,'ZeroLines',true,@islogical);
 addParameter(p,'AxisEqual',true,@islogical);
-addParameter(p,'GroupRegions',false,@islogical);
-addParameter(p,'GroupRegionStyle','hull', ...
-    @(s) any(strcmpi(s,{'hull','ellipse'})));
-addParameter(p,'GroupRegionAlpha',0.15, ...
+addParameter(p,'ErrorBarAlpha',0.15, ...
     @(x) isnumeric(x) && isscalar(x) && x >= 0 && x <= 1);
+addParameter(p,'ShowManovaLine',true,@islogical);
 addParameter(p,'XLim',[], ...
     @(x) isempty(x) || (isnumeric(x) && numel(x)==2 && x(2)>x(1)));
 addParameter(p,'YLim',[], ...
@@ -79,9 +80,8 @@ doReg       = p.Results.RegressionLine;
 doStatsBox  = p.Results.ShowStatsBox;
 doZero      = p.Results.ZeroLines;
 axEqual     = p.Results.AxisEqual;
-doRegions   = p.Results.GroupRegions;
-regStyle    = lower(p.Results.GroupRegionStyle);
-regAlpha    = p.Results.GroupRegionAlpha;
+errAlpha    = p.Results.ErrorBarAlpha;
+doManova    = p.Results.ShowManovaLine;
 xlimUser    = p.Results.XLim;
 ylimUser    = p.Results.YLim;
 
@@ -173,6 +173,34 @@ if nValid >= 3
     stats.n          = nValid;
 end
 
+% --- one-way MANOVA across groups on the bivariate d's: find the direction(s)
+% of significant between-group separation (canonical / LDA axes). Drawn as
+% dashed line(s) through the grand centroid only if the omnibus test is
+% significant. stats.manova stores p (omnibus), dim (# significant dims),
+% dirs (unit canonical directions, one per column) and centroid.
+mv = struct('p',NaN,'dim',0,'dirs',[],'centroid',[NaN NaN]);
+grpValid = removecats(grpCat(valid));
+if nValid > (G + 1) && numel(categories(grpValid)) >= 2
+    try
+        [dM, pM, stM] = manova1([xv yv], grpValid, 0.05);
+        mv.p        = pM(1);                 % omnibus test (dimension 0 vs >0)
+        mv.dim      = dM;                     % # of significant canonical dimensions
+        mv.centroid = [mean(xv), mean(yv)];
+        if dM >= 1
+            V = stM.eigenvec(:, 1:dM);        % canonical directions in data space
+            for k = 1:size(V,2)
+                nv = norm(V(:,k));
+                if nv > 0, V(:,k) = V(:,k) / nv; end
+            end
+            mv.dirs = V;
+        end
+    catch ME
+        warning('plotCohensD_bivariate_byGroup:Manova', ...
+            'MANOVA could not be computed: %s', ME.message);
+    end
+end
+stats.manova = mv;
+
 % --- axes setup
 if isempty(ax_in)
     fig = figure('Color','w','Position',[100 200 620 560]);
@@ -183,93 +211,17 @@ else
 end
 hold(ax,'on');
 
-% --- optional group regions (drawn first, underneath everything)
-if doRegions
-    for g = 1:G
-        wh = grpCat == uniqueGroups{g};
-        gx = x(wh);
-        gy = y(wh);
-        valid = isfinite(gx) & isfinite(gy);
-        gx = gx(valid);
-        gy = gy(valid);
-        np = numel(gx);
-        if np < 1, continue; end
-
-        col = C(g,:);
-
-        switch regStyle
-            case 'hull'
-                if np >= 3
-                    k = convhull(gx, gy);
-                    patch(ax, gx(k), gy(k), col, ...
-                        'FaceAlpha', regAlpha, ...
-                        'EdgeColor', col, 'EdgeAlpha', regAlpha*2, ...
-                        'LineWidth', 0.75, ...
-                        'HandleVisibility','off');
-                else
-                    % fewer than 3 points: draw a small disc centered on mean
-                    cx = mean(gx); cy = mean(gy);
-                    r  = max([std(gx), std(gy), 0.05], [], 'omitnan');
-                    tt = linspace(0, 2*pi, 60);
-                    patch(ax, cx + r*cos(tt), cy + r*sin(tt), col, ...
-                        'FaceAlpha', regAlpha, ...
-                        'EdgeColor', col, 'EdgeAlpha', regAlpha*2, ...
-                        'LineWidth', 0.75, ...
-                        'HandleVisibility','off');
-                end
-
-            case 'ellipse'
-                % covariance ellipse at ~95% for bivariate normal
-                % (scale factor sqrt(5.991) ~ chi2inv(0.95, 2))
-                if np >= 2
-                    mu = [mean(gx), mean(gy)];
-                    Sg = cov(gx, gy);
-                    % handle degenerate covariance
-                    if any(~isfinite(Sg(:))) || rank(Sg) < 2
-                        r = max([std(gx), std(gy), 0.05], [], 'omitnan');
-                        tt = linspace(0, 2*pi, 60);
-                        ex = mu(1) + r*cos(tt);
-                        ey = mu(2) + r*sin(tt);
-                    else
-                        [V, D] = eig(Sg);
-                        tt = linspace(0, 2*pi, 120);
-                        circ = [cos(tt); sin(tt)];
-                        ell  = V * sqrt(D) * circ * sqrt(5.991);
-                        ex = mu(1) + ell(1,:);
-                        ey = mu(2) + ell(2,:);
-                    end
-                    patch(ax, ex, ey, col, ...
-                        'FaceAlpha', regAlpha, ...
-                        'EdgeColor', col, 'EdgeAlpha', regAlpha*2, ...
-                        'LineWidth', 0.75, ...
-                        'HandleVisibility','off');
-                else
-                    % single point: small disc fallback
-                    cx = gx(1); cy = gy(1);
-                    r  = 0.05;
-                    tt = linspace(0, 2*pi, 60);
-                    patch(ax, cx + r*cos(tt), cy + r*sin(tt), col, ...
-                        'FaceAlpha', regAlpha, ...
-                        'EdgeColor', col, 'EdgeAlpha', regAlpha*2, ...
-                        'LineWidth', 0.75, ...
-                        'HandleVisibility','off');
-                end
-        end
-    end
-end
-
-% --- error bars (drawn first, underneath points)
-errAlpha = 0.35;
+% --- error bars (drawn first, underneath points), faint and thin
 for i = 1:nRows
     % find group color for this row
     g = find(strcmp(string(uniqueGroups), string(grpCat(i))), 1);
     col = [C(g,:), errAlpha];
     % horizontal bar (x error)
     line(ax, [x(i)-xe(i), x(i)+xe(i)], [y(i) y(i)], ...
-        'Color', col, 'LineWidth', 1);
+        'Color', col, 'LineWidth', 0.75);
     % vertical bar (y error)
     line(ax, [x(i) x(i)], [y(i)-ye(i), y(i)+ye(i)], ...
-        'Color', col, 'LineWidth', 1);
+        'Color', col, 'LineWidth', 0.75);
 end
 
 % --- scatter points per group (for a clean legend)
@@ -313,16 +265,39 @@ if doUnity
         'LineWidth', 1, 'HandleVisibility','off');
 end
 
+hSlope = gobjects(0);
 if doReg && isfinite(stats.slope)
     xx = linspace(xl(1), xl(2), 100);
     yy = stats.intercept + stats.slope * xx;
     % solid black if significant, dashed gray if not
     if stats.slope_p < 0.05
-        plot(ax, xx, yy, '-', 'Color', [0.1 0.1 0.1], ...
-            'LineWidth', 1.5, 'HandleVisibility','off');
+        hSlope = plot(ax, xx, yy, '-', 'Color', [0.1 0.1 0.1], ...
+            'LineWidth', 1.5, 'DisplayName','OLS slope');
     else
-        plot(ax, xx, yy, '--', 'Color', [0.4 0.4 0.4], ...
-            'LineWidth', 1.2, 'HandleVisibility','off');
+        hSlope = plot(ax, xx, yy, '--', 'Color', [0.4 0.4 0.4], ...
+            'LineWidth', 1.2, 'DisplayName','OLS slope (n.s.)');
+    end
+end
+
+% --- MANOVA group-separation direction(s): dashed line(s) through the grand
+% centroid, drawn only when the omnibus MANOVA is significant.
+hMan = gobjects(0);
+if doManova && mv.dim >= 1 && all(isfinite(mv.centroid))
+    manCol = [0.85 0.33 0.10];               % distinct from the black/gray slope line
+    Lspan  = 2 * max(diff(xl), diff(yl));
+    styles = {'--','-.'};                     % 1st canonical dashed, 2nd (if any) dash-dot
+    for k = 1:size(mv.dirs,2)
+        v  = mv.dirs(:,k).';
+        P1 = mv.centroid - v*Lspan;
+        P2 = mv.centroid + v*Lspan;
+        if k == 1
+            dn = sprintf('MANOVA axis (p=%.3g)', mv.p);
+        else
+            dn = sprintf('MANOVA axis %d', k);
+        end
+        h = plot(ax, [P1(1) P2(1)], [P1(2) P2(2)], styles{min(k,2)}, ...
+            'Color', manCol, 'LineWidth', 1.5, 'DisplayName', dn);
+        hMan(end+1) = h; %#ok<AGROW>
     end
 end
 
@@ -336,6 +311,10 @@ if doStatsBox && isfinite(stats.slope)
     if stats.slope_p < 0.05, sig_mark = ' *'; else, sig_mark = ''; end
     txt = sprintf('slope = %.3f \\pm %.3f%s\n%s\nR^2 = %.3f   n = %d', ...
         stats.slope, stats.slope_SE, sig_mark, pstr, stats.R2, stats.n);
+    if isfinite(mv.p)
+        if mv.p < 1e-3, mpstr = 'p < 0.001'; else, mpstr = sprintf('p = %.3f', mv.p); end
+        txt = sprintf('%s\nMANOVA %s (dim = %d)', txt, mpstr, mv.dim);
+    end
     text(ax, 0.03, 0.97, txt, 'Units','normalized', ...
         'VerticalAlignment','top', 'HorizontalAlignment','left', ...
         'FontSize', 9, 'BackgroundColor', [1 1 1 0.75], ...
@@ -366,7 +345,11 @@ box(ax,'on');
 grid(ax,'off');
 
 if showLegend
-    legend(ax, hGroup, cellstr(uniqueGroups), 'Location', 'bestoutside');
+    legH = [hGroup(:); hSlope(:); hMan(:)];
+    legL = [cellstr(uniqueGroups); ...
+            arrayfun(@(h) get(h,'DisplayName'), hSlope(:), 'UniformOutput', false); ...
+            arrayfun(@(h) get(h,'DisplayName'), hMan(:), 'UniformOutput', false)];
+    legend(ax, legH, legL, 'Location', 'bestoutside', 'Interpreter','tex');
 end
 
 hold(ax,'off');

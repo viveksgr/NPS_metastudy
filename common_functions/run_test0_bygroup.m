@@ -61,8 +61,36 @@ bin = discretize(relief, edges);
 fprintf('=== TEST 0 BY GROUP | MODE=%s | COORDS={%s} | %d bands ===\n', ...
     upper(cfg.MODE), strjoin(cfg.COORDS,','), cfg.N_BINS);
 
-% ---------- observed ----------
+% ---------- observed (pooled per-band recall, the Acc column) ----------
 obs = band_pass(X, g, sid, bin, GRP, cfg, isLOSO, false);
+
+% ---------- observed per-subject predictions (for study-level dots/SE) -------
+% Re-run the observed pass keeping each subject's out-of-fold prediction, so we
+% can aggregate a recall value per (study x group) -> one dot per study.
+N = height(T);
+yhatAll = strings(N,1); scoredAll = false(N,1);
+for b = 1:cfg.N_BINS
+    m = find(bin==b);
+    [~, yh, sc] = one_cell(X(m,:), g(m), sid(m), GRP, cfg, isLOSO, false);
+    yhatAll(m) = yh; scoredAll(m) = sc;
+end
+ytrueAll = string(g);
+chance = 1/nG;
+sidC = removecats(sid); studies = categories(sidC);
+StudyVals = cell(nG,1); AccMean = nan(nG,1); AccSE = nan(nG,1); pGrp = nan(nG,1);
+for i = 1:nG
+    vals = [];
+    for s = 1:numel(studies)
+        mi = scoredAll & (ytrueAll==GRP{i}) & (sidC==studies{s});
+        if any(mi), vals(end+1,1) = mean(yhatAll(mi)==GRP{i}); end %#ok<AGROW>
+    end
+    StudyVals{i} = vals;
+    if ~isempty(vals), AccMean(i) = mean(vals); end
+    if numel(vals) >= 2
+        AccSE(i) = std(vals)/sqrt(numel(vals));
+        [~,pGrp(i)] = ttest(vals, chance, 'Tail','right');   % study-mean > chance
+    end
+end
 
 % ---------- permutation floor ----------
 nullM = nan(cfg.N_PERM, nG);
@@ -92,17 +120,20 @@ for i = 1:nG
 end
 
 nPer = arrayfun(@(i) sum(g==GRP{i}), 1:nG)';
-R = table(GRP(:), obs(:), floorV(:), ceilV(:), pv, nPer, ...
-    'VariableNames', {'Group','Acc','Floor','Ceiling','p','N'});
+nStud = cellfun(@numel, StudyVals);
+R = table(GRP(:), obs(:), AccMean, AccSE, StudyVals, pGrp, ...
+    repmat(chance,nG,1), floorV(:), ceilV(:), pv, nStud, nPer, ...
+    'VariableNames', {'Group','Acc','AccMean','AccSE','StudyVals','pGrp', ...
+    'Chance','Floor','Ceiling','p','nStudies','N'});
 R.Properties.UserData = cfg;
 
-fprintf('\n%-14s %7s %7s %7s %8s %6s\n','group','acc','floor','ceil','p','N');
+fprintf('\n%-14s %8s %8s %8s %6s %8s\n','group','studyM','SE','p>chance','nStud','pooled');
 for i = 1:nG
-    fprintf('%-14s %7.3f %7.3f %7.3f %8.4f %6d\n', ...
-        GRP{i}, R.Acc(i), R.Floor(i), R.Ceiling(i), R.p(i), R.N(i));
+    fprintf('%-14s %8.3f %8.3f %8.4f %6d %8.3f\n', ...
+        GRP{i}, R.AccMean(i), R.AccSE(i), R.pGrp(i), R.nStudies(i), R.Acc(i));
 end
-fprintf('\nmean acc=%.3f  mean floor=%.3f  mean ceiling=%.3f\n', ...
-    mean(R.Acc,'omitnan'), mean(R.Floor,'omitnan'), mean(R.Ceiling,'omitnan'));
+fprintf('\nstudy-mean acc=%.3f  pooled acc=%.3f  chance=%.3f\n', ...
+    mean(R.AccMean,'omitnan'), mean(R.Acc,'omitnan'), chance);
 end
 
 % ================= helpers =================
@@ -116,29 +147,35 @@ function v = band_pass(X, g, sid, bin, GRP, cfg, isLOSO, permute_labels)
     v = mean(rec,1,'omitnan');
 end
 
-function rec = one_cell(Xb, gb, sb, GRP, cfg, isLOSO, permute_labels)
-% per-class recall within a single cell (band, or matched-N subsample)
+function [rec, yhat, scored] = one_cell(Xb, gb, sb, GRP, cfg, isLOSO, permute_labels)
+% per-class recall within a single cell (band, or matched-N subsample).
+% Also returns per-subject prediction (yhat) and scored mask over the INPUT
+% rows, for study-level aggregation in the observed (non-permuted) pass.
+    n0 = numel(gb);
     rec = nan(1, numel(GRP));
+    yhat = strings(n0,1); scored = false(n0,1);
     gb = removecats(categorical(gb));
     % drop classes too thin to be a target
     cls = categories(gb);
-    keep = true(size(gb));
+    keep = true(n0,1);
     for i = 1:numel(cls)
         if sum(gb==cls{i}) < cfg.MIN_CLASS_PER_BIN, keep(gb==cls{i}) = false; end
     end
-    gb = removecats(gb(keep)); Xb = Xb(keep,:); sb = removecats(categorical(sb(keep)));
-    if numel(categories(gb)) < 2 || numel(gb) < 2*cfg.KFOLD, return; end
-    if permute_labels, gb = gb(randperm(numel(gb))); end
+    idxKeep = find(keep);
+    gk = removecats(gb(keep)); Xk = Xb(keep,:); sk = removecats(categorical(sb(keep)));
+    if numel(categories(gk)) < 2 || numel(gk) < 2*cfg.KFOLD, return; end
+    if permute_labels, gk = gk(randperm(numel(gk))); end
 
     if isLOSO
-        [yhat, scored] = loso_oof(Xb, gb, sb, cfg.PRIOR);
+        [yk, sck] = loso_oof(Xk, gk, sk, cfg.PRIOR);
     else
-        yhat = cv_oof(Xb, gb, cfg.KFOLD, cfg.PRIOR); scored = true(size(gb));
+        yk = cv_oof(Xk, gk, cfg.KFOLD, cfg.PRIOR); sck = true(size(gk));
     end
-    ytrue = string(gb); yhat = string(yhat);
+    ytrue = string(gk); yk = string(yk);
+    yhat(idxKeep) = yk; scored(idxKeep) = sck;
     for i = 1:numel(GRP)
-        mi = scored & (ytrue==GRP{i});
-        if any(mi), rec(i) = mean(yhat(mi)==GRP{i}); end
+        mi = sck & (ytrue==GRP{i});
+        if any(mi), rec(i) = mean(yk(mi)==GRP{i}); end
     end
 end
 

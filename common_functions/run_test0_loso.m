@@ -53,26 +53,40 @@ nb = cfg.N_BINS;
 BA_loso = nan(nb,1); BA_null_mu = nan(nb,1); BA_null_p95 = nan(nb,1);
 pval = nan(nb,1); Nused = nan(nb,1); Nexcl = nan(nb,1);
 nCls = nan(nb,1); reliefMid = nan(nb,1);
+BA_studymean = nan(nb,1); BA_se = nan(nb,1); perStudy = cell(nb,1);
+BA_null_sm_p95 = nan(nb,1); p_sm = nan(nb,1);
 
 for b = 1:nb
     m = (bin==b);
     idx = find(m);
     reliefMid(b) = median(relief(idx));
 
-    % observed LOSO balanced accuracy
-    [BA_loso(b), Nused(b), Nexcl(b), nCls(b)] = ...
+    % observed LOSO balanced accuracy (+ per-held-out-study balanced accuracy)
+    [BA_loso(b), Nused(b), Nexcl(b), nCls(b), ps] = ...
         loso_band(Xraw(idx,:), g(idx), sid(idx), cfg.MIN_CLASS_PER_BIN);
+    perStudy{b} = ps;
+    if ~isempty(ps)
+        BA_studymean(b) = mean(ps);
+        if numel(ps) >= 2, BA_se(b) = std(ps)/sqrt(numel(ps)); end
+    end
 
-    % permutation floor: shuffle labels among band subjects, re-run LOSO
-    null = nan(cfg.N_PERM,1);
+    % permutation floor: shuffle labels among band subjects, re-run LOSO.
+    % Track BOTH the pooled BA (original metric) and the study-mean BA, so the
+    % study-level bars can be tested against a study-level null.
+    null = nan(cfg.N_PERM,1); nullSM = nan(cfg.N_PERM,1);
     gi_b = g(idx);
     for r = 1:cfg.N_PERM
         gp = gi_b(randperm(numel(gi_b)));
-        null(r) = loso_band(Xraw(idx,:), gp, sid(idx), cfg.MIN_CLASS_PER_BIN);
+        [null(r),~,~,~,psr] = loso_band(Xraw(idx,:), gp, sid(idx), cfg.MIN_CLASS_PER_BIN);
+        if ~isempty(psr), nullSM(r) = mean(psr); end
     end
     BA_null_mu(b) = mean(null,'omitnan');
     BA_null_p95(b) = prctile(null,95);
     pval(b) = (1 + sum(null >= BA_loso(b))) / (cfg.N_PERM + 1);
+    BA_null_sm_p95(b) = prctile(nullSM,95);
+    if ~isnan(BA_studymean(b))
+        p_sm(b) = (1 + sum(nullSM >= BA_studymean(b))) / (sum(~isnan(nullSM)) + 1);
+    end
 
     fprintf(['band %2d | relief~%+.2f | used=%3d (excl %2d) C=%d | LOSO=%.3f  ' ...
              'null=%.3f (p95=%.3f, p=%.3f)  chance=%.3f\n'], b, reliefMid(b), ...
@@ -88,19 +102,23 @@ fprintf('LOSO - null         : %.3f\n', mean(BA_loso(ok))-mean(BA_null_mu(ok)));
 fprintf(['Read: LOSO >> null -> generalizable relief-matched intervention signature; ' ...
          'LOSO ~= null -> Stage-1 ceiling was study batch.\n']);
 
-results = table((1:nb)', reliefMid, Nused, Nexcl, nCls, BA_loso, BA_null_mu, ...
-    BA_null_p95, pval, 'VariableNames', {'band','reliefMid','Nused','Nexcl', ...
-    'nClasses','BA_loso','BA_null','BA_null_p95','p'});
+results = table((1:nb)', reliefMid, Nused, Nexcl, nCls, BA_loso, BA_studymean, ...
+    BA_se, BA_null_mu, BA_null_p95, BA_null_sm_p95, pval, p_sm, perStudy, ...
+    'VariableNames', {'band','reliefMid','Nused','Nexcl','nClasses','BA_loso', ...
+     'BA_studymean','BA_se','BA_null','BA_null_p95','BA_null_sm_p95','p','p_sm','perStudy'});
 results.Properties.UserData = cfg;
 end
 
 % ==================== helpers ====================
-function [ba, nUsed, nExcl, nCls] = loso_band(X, g, sid, minN)
+function [ba, nUsed, nExcl, nCls, psBA] = loso_band(X, g, sid, minN)
 % Leave-one-study-out within a single relief band.
 %  - target classes = groups with >= minN members in the band
 %  - a held-out study's subject is scored only if its true class is present
 %    in the training studies (else excluded, counted in nExcl)
 %  - standardization fit on training subjects only, per held-out study
+%  - psBA: per-held-out-study balanced accuracy (one value per study that
+%    contributed any scored subject), used for study-wise dots & error bars
+    psBA = [];
     g = removecats(categorical(g));
     sid = removecats(categorical(sid));
 
@@ -150,4 +168,18 @@ function [ba, nUsed, nExcl, nCls] = loso_band(X, g, sid, minN)
     end
     ba = mean(rec);
     nUsed = sum(scored); nExcl = sum(~scored); nCls = numel(present);
+
+    % per-held-out-study balanced accuracy (mean recall over the classes that
+    % study contributed to the scored set; single-arm study -> its one recall)
+    for s = 1:numel(studies)
+        ms = scored & (sid==studies{s});
+        if ~any(ms), continue; end
+        clsS = unique(ytrue(ms));
+        recS = zeros(numel(clsS),1);
+        for i = 1:numel(clsS)
+            mi = ms & (ytrue==clsS(i));
+            recS(i) = mean(yhat(mi)==clsS(i));
+        end
+        psBA(end+1,1) = mean(recS); %#ok<AGROW>
+    end
 end
