@@ -38,25 +38,25 @@ fprintf('\n############ RUN_ALL  (FAST=%d) ############\n', FAST);
 %% ===================================================================
 Rdec_loso = run_decode_study('MODE','loso','COORDS',C5);
 plotDecodeByGroup(Rdec_loso, cl_mat, 'Basic decode - leave-one-study-out');
-exportgraphics(gcf,'outputs/fig_decode_bygroup_loso.png','Resolution',200);
+exportgraphics(gcf,nps_path('outputs/fig_decode_bygroup_loso.png'),'Resolution',200);
 
 Rdec_cv = run_decode_study('MODE','cv','COORDS',C5);
 plotDecodeByGroup(Rdec_cv, cl_mat, 'Basic decode - random CV (ceiling)');
-exportgraphics(gcf,'outputs/fig_decode_bygroup_cv.png','Resolution',200);
+exportgraphics(gcf,nps_path('outputs/fig_decode_bygroup_cv.png'),'Resolution',200);
 
 % Confusion matrices (rows=true, cols=predicted; diagonal = recall).
 plotDecodeConfusion(Rdec_loso, 'Decode confusion - leave-one-study-out','Cmap','sky');
-exportgraphics(gcf,'outputs/fig_decode_confusion_loso.png','Resolution',200);
+exportgraphics(gcf,nps_path('outputs/fig_decode_confusion_loso.png'),'Resolution',200);
 plotDecodeConfusion(Rdec_cv,   'Decode confusion - random CV','Cmap','sky');
-exportgraphics(gcf,'outputs/fig_decode_confusion_cv.png','Resolution',200);
+exportgraphics(gcf,nps_path('outputs/fig_decode_confusion_cv.png'),'Resolution',200);
 
 decode_table = @(R) table(['Overall';R.GRP(:)], ...
     [R.OverallMean;R.AccMean], [R.OverallSE;R.AccSE], ...
     [numel(R.studyOverall);cellfun(@numel,R.studyByGroup(:))], ...
     [R.OverallAcc;R.Acc], [sum(R.scored);R.Nrec], ...
     'VariableNames',{'Group','StudyMean','StudySE','nStudies','PooledAcc','Nscored'});
-writetable(decode_table(Rdec_loso), 'outputs/decode_bygroup_loso.csv');
-writetable(decode_table(Rdec_cv),   'outputs/decode_bygroup_cv.csv');
+writetable(decode_table(Rdec_loso), nps_path('outputs/decode_bygroup_loso.csv'));
+writetable(decode_table(Rdec_cv),   nps_path('outputs/decode_bygroup_cv.csv'));
 
 %% ===================================================================
 %% BASELINE (OLD dataset) - predisposition reproduction, both intervention
@@ -74,7 +74,7 @@ if exist(OLD_MAT,'file')
     RcOld = run_mixture_withinsubj('MAT',OLD_MAT,'COORDS',Cold,'N_PERM',NPmix);
     plotPredispositionBoth(RcOld, clOld, GRP, ...
         'Predisposition (OLD data, 3 studies, both interventions)');
-    exportgraphics(gcf,'outputs/fig_predisposition_old3_both.png','Resolution',200);
+    exportgraphics(gcf,nps_path('outputs/fig_predisposition_old3_both.png'),'Resolution',200);
 else
     fprintf('[skip] %s not found; old-dataset predisposition baseline not run.\n', OLD_MAT);
 end
@@ -92,12 +92,12 @@ for md = {'cv'}
     Rt0 = run_test0_decode('MODE',mode,'COORDS',C5,'N_PERM',NP);
 
     plotTest0Bars(Rt0, sprintf('Test 0 by band - %s',tag));
-    exportgraphics(gcf,sprintf('outputs/fig_test0_byband_%s.png',mode),'Resolution',200);
+    exportgraphics(gcf,nps_path(sprintf('outputs/fig_test0_byband_%s.png',mode)),'Resolution',200);
 
     plotTest0ByGroup(Rt0.byGroup, cl_mat, sprintf('Test 0 by group - %s',tag));
-    exportgraphics(gcf,sprintf('outputs/fig_test0_bygroup_%s.png',mode),'Resolution',200);
+    exportgraphics(gcf,nps_path(sprintf('outputs/fig_test0_bygroup_%s.png',mode)),'Resolution',200);
 
-    writetable(removevars(Rt0.byGroup,'StudyVals'), sprintf('outputs/test0_bygroup_%s.csv',mode));
+    writetable(removevars(Rt0.byGroup,'StudyVals'), nps_path(sprintf('outputs/test0_bygroup_%s.csv',mode)));
 end
 
 %% ===================================================================
@@ -108,9 +108,9 @@ end
 %% ===================================================================
 Rrsa = run_rsa('COORDS',C5,'N_SPLIT',max(200,NP),'N_PERM',NP);
 plotRSA(Rrsa,'Neural RDM across interventions (C5)');
-exportgraphics(gcf,'outputs/fig_rsa_rdm.png','Resolution',200);
+exportgraphics(gcf,nps_path('outputs/fig_rsa_rdm.png'),'Resolution',200);
 writetable(array2table(Rrsa.RDM,'RowNames',Rrsa.GRP,'VariableNames',Rrsa.GRP), ...
-    'outputs/rsa_rdm.csv','WriteRowNames',true);
+    nps_path('outputs/rsa_rdm.csv'),'WriteRowNames',true);
 
 %% ===================================================================
 %% STEP A - the readout map w (within-study neural->relief slope, study
@@ -126,7 +126,7 @@ run_readout('COORDS',C5);
 % figure annotates those functional numbers to prevent the naive misread.
 Rw = run_readout_weights('COORDS',C5,'N_BOOT',NB);
 plotReadoutWeights(Rw,'Readout weights: relief ~ coords (C5)');
-exportgraphics(gcf,'outputs/fig_readout_weights.png','Resolution',200);
+exportgraphics(gcf,nps_path('outputs/fig_readout_weights.png'),'Resolution',200);
 
 %% ===================================================================
 %% TEST 1 - split between-intervention separation into on-readout-axis (a)
@@ -135,9 +135,9 @@ exportgraphics(gcf,'outputs/fig_readout_weights.png','Resolution',200);
 %% ===================================================================
 Rt1 = run_test1('MODE','all','COORDS',C5,'N_PERM',NPt1,'N_BOOT',NB);
 plotTest1AB(Rt1, cl_mat, 'Test 1 - on-axis vs null-space separation (all pairs)');
-exportgraphics(gcf,'outputs/fig_test1_ab_overall.png','Resolution',200);
+exportgraphics(gcf,nps_path('outputs/fig_test1_ab_overall.png'),'Resolution',200);
 plotTest1AB(Rt1, cl_mat, 'Test 1 - separation split by intervention','byGroup',true);
-exportgraphics(gcf,'outputs/fig_test1_ab_bygroup.png','Resolution',200);
+exportgraphics(gcf,nps_path('outputs/fig_test1_ab_bygroup.png'),'Resolution',200);
 
 %% ===================================================================
 %% TEST 2 - decode intervention from full z, readout axis alone, null space
@@ -152,9 +152,9 @@ for cs = {C5}
     for md = {'cv','loso'}
         mode = md{1};
         R2 = run_test2('MODE',mode,'COORDS',COORDS,'N_PERM',NP,'N_BOOT',NB);
-        save(sprintf('outputs/test2_R_%s_%s.mat',mode,tag),'R2');
+        save(nps_path(sprintf('outputs/test2_R_%s_%s.mat',mode,tag)),'R2');
         plotTest2Acc(R2, cl_mat, sprintf('Test 2 - decoding by subspace (%s) [%s]',t2modes.(mode),tag));
-        exportgraphics(gcf,sprintf('outputs/fig_test2_acc_overall_%s_%s.png',mode,tag),'Resolution',200);
+        exportgraphics(gcf,nps_path(sprintf('outputs/fig_test2_acc_overall_%s_%s.png',mode,tag)),'Resolution',200);
     end
 end
 
@@ -185,7 +185,7 @@ for i=1:nS
     box off;
 end
 sgtitle('Paired on-target shift (5D): loading follows the current arm','FontWeight','bold');
-exportgraphics(gcf,'outputs/fig_mix_paired.png','Resolution',200);
+exportgraphics(gcf,nps_path('outputs/fig_mix_paired.png'),'Resolution',200);
 
 % -- Figure: trait stability (whole-profile within-subject correlation) --
 figure('Position',[50 50 520 420]); hold on; yline(0,'k:','LineWidth',1);
@@ -198,7 +198,7 @@ end
 set(gca,'XTick',1:nS,'XTickLabel',arrayfun(@(r)sprintf('study %s',r.study),Rc,'UniformOutput',false));
 xlim([.4 nS+.6]); ylim([-1.05 1.42]); ylabel('within-subject profile correlation (arm A vs B)');
 title('Trait stability (whole-profile; note: mostly shared study shape)','FontSize',9,'FontWeight','normal'); box off;
-exportgraphics(gcf,'outputs/fig_mix_trait.png','Resolution',200);
+exportgraphics(gcf,nps_path('outputs/fig_mix_trait.png'),'Resolution',200);
 
 % -- Figure: predisposition scatter (off-arm vs on-arm loading, class A) --
 figure('Position',[50 50 330*nS 320]);
@@ -214,7 +214,7 @@ for i=1:nS
     axis square; box off; grid on;
 end
 sgtitle('Predisposition: off-arm loading vs real on-arm loading','FontWeight','bold');
-exportgraphics(gcf,'outputs/fig_disposition.png','Resolution',200);
+exportgraphics(gcf,nps_path('outputs/fig_disposition.png'),'Resolution',200);
 
 %% ===================================================================
 %% PREDISPOSITION stats - does off-arm loading predict real on-arm loading?
@@ -278,8 +278,14 @@ fprintf('  trait within-minus-between: whole-profile=%+.3f (p=%.3f) | per-dimens
 %% mixture does NOT beat the readout axis.
 %% ===================================================================
 fprintf('\n===== PAIN MODELING (LOSO predict relief, 5D) =====\n');
-relief=-T.pain; D=T{:,GRP};[~,gi]=max(D,[],2); g=categorical(gi,1:8,GRP);
-sid=categorical(T.StudyID); X=T{:,C5}; N=height(T); us=categories(removecats(sid));
+% This section and the NPS comparison below both model relief, so they run on
+% Tb, the arms that have ratings. T itself keeps all arms for the neural
+% sections above -- fitcdiscr and the LOSO folds here would not skip NaN rows.
+[~, Tb] = has_behavior(T);
+fprintf('  (relief models use %d of %d rows, %d studies)\n', ...
+    height(Tb), height(T), numel(unique(Tb.StudyID)));
+relief=analgesia_from_table(Tb); D=Tb{:,GRP};[~,gi]=max(D,[],2); g=categorical(gi,1:8,GRP);
+sid=categorical(Tb.StudyID); X=Tb{:,C5}; N=height(Tb); us=categories(removecats(sid));
 pA=nan(N,1);pB=nan(N,1);pC=nan(N,1);
 for s=1:numel(us)
     te=sid==us{s}; tr=~te;
@@ -324,9 +330,9 @@ fprintf('  relief-as-trait corr(rA,rB) study-centered r=%+.2f (p=%.3f; studies d
 %% with COORDS={'NPS'} for the decoding comparison).
 %% ===================================================================
 fprintf('\n===== IS THE MAP JUST NPS? corr(a,NPS) & readout R2 =====\n');
-NPSz=zscore(T.NPS);
+NPSz=zscore(Tb.NPS);
 for cs={{'NPS'},{'NPS','SIIPS'},C3,C5}
-    Cc=cs{1}; [a2,R2v]=readout_a(T,Cc,relief,sid);
+    Cc=cs{1}; [a2,R2v]=readout_a(Tb,Cc,relief,sid);
     fprintf('  %-22s corr(a,NPS)=%+.2f  R2=%.3f\n',strjoin(Cc,','),corr(a2,NPSz),R2v);
 end
 

@@ -25,7 +25,11 @@ cfg = p.Results; rng(cfg.RNG_SEED);
 C = cfg.COORDS; k = numel(C);
 
 S = load(cfg.MAT); T = S.tbl2;
-relief = -T.pain;
+% This analysis models relief, so it runs on the arms that have ratings.
+% The imaging-only arm(s) stay in tbl2 for the neural analyses; dropping them
+% here is explicit because fitcdiscr and the CV splits below do not skip NaN.
+[~, T] = has_behavior(T);
+relief = analgesia_from_table(T);
 sid = removecats(categorical(T.StudyID));
 Z = T{:,C}; Z = (Z-mean(Z))./std(Z);          % standardized -> comparable betas
 rhs = strjoin(C,' + ');

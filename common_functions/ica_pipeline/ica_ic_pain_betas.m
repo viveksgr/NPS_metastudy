@@ -27,7 +27,7 @@ p = inputParser;
 addParameter(p,'drop',{'IC10'});
 addParameter(p,'names',{'pag-br','l-br','nps','thal','sup par','visual','pdmn','pon_br','vmpfc-amg'});
 addParameter(p,'orthogonalize',false);
-addParameter(p,'out','outputs/fig_ica_ic_pain_betas.png');
+addParameter(p,'out',nps_path('outputs/fig_ica_ic_pain_betas.png'));
 parse(p,varargin{:}); cfg = p.Results;
 
 D=load(datamat_path); T=D.tbl2;
@@ -39,9 +39,12 @@ icv=icv(keep); nums=nums(keep); K=numel(icv);
 lbl=arrayfun(@(k) tern(nums(k)<=numel(cfg.names)&&~isempty(cfg.names{nums(k)}), ...
     @()cfg.names{nums(k)}, @()sprintf('IC%d',nums(k))), 1:K, 'UniformOutput',false);
 
+% Pain betas, so restrict to the arms with ratings. Done before sid/zscore so
+% the study-centering and standardization use exactly the rows that are fit.
+[~, T] = has_behavior(T);
 sid=double(T.StudyID);
 sc = @(X) studycenter(zscore(X), sid);          % z-score then within-study center
-IC=sc(T{:,icv}); NPS=sc(T.NPS); SIIPS=sc(T.SIIPS); y=sc(T.pain);
+IC=sc(T{:,icv}); NPS=sc(T.NPS); SIIPS=sc(T.SIIPS); y=sc(-analgesia_from_table(T));
 
 % without signatures
 [bw,sew] = ols(IC, y);

@@ -1,6 +1,19 @@
 # scratch scripts and generated outputs (regenerable, not source)
 scratch/
 outputs/
+temp/
 
 # MATLAB editor autosave
 *.asv
+
+# Data caches. These are large (contrast_cells.mat alone is ~3.6 GB) and every
+# one of them is rebuildable from the study folders by build_dataframes /
+# run_ica, so none of them belong in git history.
+*.mat
+*.nii
+*.nii.gz
+*.img
+*.hdr
+
+# NB worksheets/*.xlsx is NOT covered by anything above and stays tracked --
+# the curation spreadsheet is a hand-made input, not a regenerable cache.

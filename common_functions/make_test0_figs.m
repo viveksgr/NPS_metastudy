@@ -7,11 +7,11 @@ Rcv   = run_test0_bygroup('MODE','cv');
 Rloso = run_test0_bygroup('MODE','loso');
 
 plotTest0ByGroup(Rcv,   cl_mat, 'Test 0 by group - random CV (ceiling pass)');
-exportgraphics(gcf, 'outputs/fig_test0_bygroup_cv.png', 'Resolution', 200);
+exportgraphics(gcf, nps_path('outputs/fig_test0_bygroup_cv.png'), 'Resolution', 200);
 
 plotTest0ByGroup(Rloso, cl_mat, 'Test 0 by group - leave-one-study-out');
-exportgraphics(gcf, 'outputs/fig_test0_bygroup_loso.png', 'Resolution', 200);
+exportgraphics(gcf, nps_path('outputs/fig_test0_bygroup_loso.png'), 'Resolution', 200);
 
-writetable(Rcv,   'outputs/test0_bygroup_cv.csv');
-writetable(Rloso, 'outputs/test0_bygroup_loso.csv');
+writetable(Rcv,   nps_path('outputs/test0_bygroup_cv.csv'));
+writetable(Rloso, nps_path('outputs/test0_bygroup_loso.csv'));
 disp('figures + csv written');

@@ -29,5 +29,5 @@ for i = 1:nS
     axis square; box off; grid on; hold off;
 end
 sgtitle('Predisposition: does off-arm loading predict real on-arm loading?','FontWeight','bold');
-exportgraphics(gcf, 'outputs/fig_disposition.png', 'Resolution', 200);
+exportgraphics(gcf, nps_path('outputs/fig_disposition.png'), 'Resolution', 200);
 disp('predisposition scatter written');

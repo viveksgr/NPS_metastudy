@@ -14,7 +14,7 @@ switch lower(WHICH)
     otherwise
         COORDS = {'C1','C2','C3'};               tag = 'c3'; ttlSuf = ' (3D: C1-3)';
 end
-matf = sprintf('outputs/test2_R_%s.mat', tag);
+matf = nps_path(sprintf('outputs/test2_R_%s.mat', tag));
 
 % cache so the figures can be restyled without re-running the permutations
 if exist(matf,'file')
@@ -25,12 +25,12 @@ else
 end
 
 plotTest2Acc(R2, cl_mat, ['Test 2 - decoding by subspace (LOSO)' ttlSuf]);
-exportgraphics(gcf, sprintf('outputs/fig_test2_acc_overall_%s.png',tag), 'Resolution', 200);
+exportgraphics(gcf, nps_path(sprintf('outputs/fig_test2_acc_overall_%s.png',tag)), 'Resolution', 200);
 
 plotTest2Acc(R2, cl_mat, ['Test 2 - decoding by subspace, per intervention' ttlSuf], 'byGroup', true);
-exportgraphics(gcf, sprintf('outputs/fig_test2_acc_bygroup_%s.png',tag), 'Resolution', 200);
+exportgraphics(gcf, nps_path(sprintf('outputs/fig_test2_acc_bygroup_%s.png',tag)), 'Resolution', 200);
 
 writetable(array2table([R2.accG R2.pG], 'RowNames', R2.GRP, ...
     'VariableNames', {'full','readout','null','p_full','p_readout','p_null'}), ...
-    sprintf('outputs/test2_bygroup_%s.csv',tag), 'WriteRowNames', true);
+    nps_path(sprintf('outputs/test2_bygroup_%s.csv',tag)), 'WriteRowNames', true);
 fprintf('test2 %s figures + csv written\n', tag);

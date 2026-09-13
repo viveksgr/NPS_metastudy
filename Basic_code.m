@@ -1,3 +1,24 @@
+% ===================== SUPERSEDED - READ THIS FIRST =====================
+% Basic_code.m has been split into two scripts. Use those instead:
+%
+%   build_dataframes.m   acquire + preprocess + check, and freeze the
+%                        dataframes into data/ (run once)
+%   run_lmm.m            the linear mixed models, starting from those files
+%
+% The hard-coded study spec (paths, ccode/Idx, contrast signs, the excluded
+% arm, the paper-level StudyID) now lives in common_functions/nps_study_config.m,
+% and the repeated fitlme block is common_functions/fit_group_lmm.m.
+%
+% This file is kept only as the historical reference. Note that it does NOT run
+% top to bottom: line 134 calls montage(obj,...) with `obj` never assigned, and
+% line 643 reads a `StudyID` that is never assigned either, so everything below
+% those points was only ever run cell by cell. Two further traps that the split
+% fixes: its arrays are 43 wide while the canonical dataset is 42 (the
+% no-behaviour arm is dropped late, via `rem_st = 3`), and its group formulas
+% are inconsistent (some omit Placebo) while the coefficient tables are sliced
+% by hard-coded row numbers.
+% =======================================================================
+
 addpath(genpath('C:\Work\Toolboxes'))
 addpath('C:\Work\NPS_metastudy\common_functions')
 addpath('C:\Work\Toolboxes_general\spm12')

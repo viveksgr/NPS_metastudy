@@ -31,7 +31,7 @@ function res = ica_cv_pain(datamat_path, varargin)
 p = inputParser;
 addParameter(p,'drop',{'IC10'}); addParameter(p,'thr',0.10);
 addParameter(p,'nfold',10); addParameter(p,'nrep',20); addParameter(p,'seed',1);
-addParameter(p,'scheme','random'); addParameter(p,'out','outputs/fig_ica_cv_pain.png');
+addParameter(p,'scheme','random'); addParameter(p,'out',nps_path('outputs/fig_ica_cv_pain.png'));
 parse(p,varargin{:}); cfg = p.Results;
 assert(strcmpi(cfg.scheme,'random'), 'scheme ''loso'' not implemented yet (random k-fold only).');
 
@@ -130,5 +130,8 @@ nums = cellfun(@(x)sscanf(x,'IC%d'),v(ish)); [~,o]=sort(nums); icv=v(ish); icv=i
 if ~iscell(drop)&&~isnumeric(drop), drop={drop}; end
 if isnumeric(drop), keep=~ismember(nums,drop(:)'); else, keep=~ismember(icv,drop); end
 icv=icv(keep);
-IC = T{:,icv}; NPS=T.NPS; SIIPS=T.SIIPS; pain=T.pain; sid=double(T.StudyID);
+% This predicts pain, so it runs on the arms with ratings; the imaging-only
+% arm(s) stay in the datamat for the neural analyses.
+[~, T] = has_behavior(T);
+IC = T{:,icv}; NPS=T.NPS; SIIPS=T.SIIPS; pain=-analgesia_from_table(T); sid=double(T.StudyID);
 end

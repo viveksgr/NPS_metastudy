@@ -52,7 +52,11 @@ GRP = {'Cognitive','Conditioning','Control','Mindfulness', ...
 nG = numel(GRP);
 
 S = load(cfg.MAT); T = S.tbl2;
-relief = -T.pain;
+% This analysis models relief, so it runs on the arms that have ratings.
+% The imaging-only arm(s) stay in tbl2 for the neural analyses; dropping them
+% here is explicit because fitcdiscr and the CV splits below do not skip NaN.
+[~, T] = has_behavior(T);
+relief = analgesia_from_table(T);
 D = T{:,GRP}; [~,gi] = max(D,[],2);
 g   = categorical(gi,1:nG,GRP);
 sid = removecats(categorical(T.StudyID));   % numeric w/ gaps -> force ID semantics

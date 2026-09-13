@@ -22,8 +22,8 @@ addParameter(p,'drop',{'IC10'});
 addParameter(p,'names',{'pag-br','l-br','nps','thal','sup par','visual','pdmn','pon_br','vmpfc-amg'});
 addParameter(p,'zthr',2); addParameter(p,'coords',[]);
 addParameter(p,'atlas','canlab2024_coarse_fmriprep20_2mm');
-addParameter(p,'cachedir','outputs/ica_cache');
-addParameter(p,'out','outputs/fig_ica_slice_grid.png'); addParameter(p,'res',180);
+addParameter(p,'cachedir',nps_path('outputs/ica_cache'));
+addParameter(p,'out',nps_path('outputs/fig_ica_slice_grid.png')); addParameter(p,'res',180);
 parse(p,varargin{:}); cfg = p.Results; zthr = cfg.zthr;
 
 ica_add_toolboxes();

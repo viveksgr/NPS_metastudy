@@ -3,7 +3,7 @@
 setup;
 ica_add_toolboxes();
 
-D = load('data/contrast_map.mat');      % tiv_rs (image_vector), ts = [pos neg]
+D = load(nps_path('data/contrast_map.mat'));      % tiv_rs (image_vector), ts = [pos neg]
 obj = D.tiv_rs; ts = double(D.ts);
 pos = ts(1); neg = ts(2);
 
@@ -18,6 +18,6 @@ delete(findobj(gcf,'Type','colorbar'));
 try, for i=1:numel(o2.activation_maps), delete(o2.activation_maps{i}.legendhandle); end, catch, end
 sgtitle(sprintf('contrast map      thr  +%.2f / -%.2f', pos, neg), 'FontSize',15,'FontWeight','bold');
 
-exportgraphics(gcf,'outputs/fig_contrast_map.png','Resolution',130);
+exportgraphics(gcf,nps_path('outputs/fig_contrast_map.png'),'Resolution',130);
 fprintf('wrote outputs/fig_contrast_map.png\n');
 disp('DONE_CMAP');

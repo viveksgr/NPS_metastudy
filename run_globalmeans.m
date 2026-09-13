@@ -17,7 +17,7 @@
 %   outputs/globalmeans_bygroup.csv       per-group table, all pipelines
 %   outputs/globalmeans_byinterv.csv      per-intervention table, all pipelines
 
-CACHE = 'outputs/globalmeans_cache.mat';
+CACHE = nps_path('outputs/globalmeans_cache.mat');
 if ~exist(CACHE,'file')
     fprintf('cache not found; building from data/contrast_cells.mat (~2.5 min)...\n');
     build_globalmean_cache('Out',CACHE);
@@ -49,7 +49,7 @@ for pp = 1:numel(pipeFields)
 end
 sgtitle('Global mean by intervention group, three preprocessing pipelines', ...
     'FontWeight','bold');
-exportgraphics_safe(fig, 'outputs/fig_globalmeans_bygroup.png');
+exportgraphics_safe(fig, nps_path('outputs/fig_globalmeans_bygroup.png'));
 
 %% per-pipeline scale note (why the panels are not on a common y-axis)
 fprintf('\n=== pipeline scale / nuisance diagnostics ===\n');
@@ -73,8 +73,8 @@ for pp = 1:numel(pipeFields)
     Tg.(['mean_' nm]) = g.mean; Tg.(['sem_' nm]) = g.sem;
     Ti.(['mean_' nm]) = iv.mean; Ti.(['sem_' nm]) = iv.sem;
 end
-writetable(Tg,'outputs/globalmeans_bygroup.csv');
-writetable(Ti,'outputs/globalmeans_byinterv.csv');
+writetable(Tg,nps_path('outputs/globalmeans_bygroup.csv'));
+writetable(Ti,nps_path('outputs/globalmeans_byinterv.csv'));
 fprintf('\nwrote outputs/fig_globalmeans_bygroup.png and the two CSVs\n');
 
 %% the only group contrasts that are not study-confounded

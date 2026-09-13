@@ -26,9 +26,9 @@ function ica_montages(datamat_path, basis, varargin)
 
 p = inputParser;
 addParameter(p,'comps',[]); addParameter(p,'perImage',5); addParameter(p,'zthr',[]);
-addParameter(p,'contrast_cells','data/contrast_cells.mat');
+addParameter(p,'contrast_cells',nps_path('data/contrast_cells.mat'));
 addParameter(p,'atlas','canlab2024_coarse_fmriprep20_2mm');
-addParameter(p,'cachedir','outputs/ica_cache'); addParameter(p,'outprefix','');
+addParameter(p,'cachedir',nps_path('outputs/ica_cache')); addParameter(p,'outprefix','');
 parse(p,varargin{:}); cfg = p.Results;
 ica_add_toolboxes(); isvox = strcmpi(basis,'voxel');
 if isempty(cfg.zthr), if isvox, cfg.zthr=3; else, cfg.zthr=2; end, end
@@ -36,7 +36,7 @@ if ~exist(cfg.cachedir,'dir'), mkdir(cfg.cachedir); end
 
 M = load(datamat_path,'ica_maps','tbl2'); maps=M.ica_maps; T=M.tbl2;
 K = size(maps,1); comps = cfg.comps; if isempty(comps), comps=1:K; end
-NPSz=zscore(T.NPS); SIz=zscore(T.SIIPS); pz=zscore(T.pain);
+NPSz=zscore(T.NPS); SIz=zscore(T.SIIPS); pz=zscore_omitnan(-analgesia_from_table(T));   % pain-oriented; NaN-safe (see zscore_omitnan)
 
 if isvox
     tf = fullfile(cfg.cachedir,'template_voxel.mat');
@@ -50,7 +50,7 @@ else
     assert(size(maps,2)==atlas.num_regions,'ROI count %d != atlas %d',size(maps,2),atlas.num_regions);
 end
 if isempty(cfg.outprefix)
-    if isvox, cfg.outprefix='outputs/fig_ica_vox_montages'; else, cfg.outprefix='outputs/fig_ica_roi_montages'; end
+    if isvox, cfg.outprefix=nps_path('outputs/fig_ica_vox_montages'); else, cfg.outprefix=nps_path('outputs/fig_ica_roi_montages'); end
 end
 
 sets = arrayfun(@(a) comps(a:min(a+cfg.perImage-1,numel(comps))), 1:cfg.perImage:numel(comps),'UniformOutput',false);
@@ -58,7 +58,7 @@ for s = 1:numel(sets)
     cs = sets{s}; pngs = cell(numel(cs),1);
     for ii = 1:numel(cs)
         k = cs(ii); lk = T.(sprintf('IC%d',k));
-        rN=corr(lk,NPSz); rS=corr(lk,SIz); rP=corr(lk,pz);
+        rN=corr(lk,NPSz); rS=corr(lk,SIz); rP=corr(lk,pz,'rows','complete');
         if isvox
             z=zscore(maps(k,:)'); zt=z; zt(abs(z)<cfg.zthr)=0; obj=template; obj.dat=zt; obj=resample_space(obj,tmpl);
         else

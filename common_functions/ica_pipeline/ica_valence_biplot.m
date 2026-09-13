@@ -21,19 +21,26 @@ function res = ica_valence_biplot(varargin)
 %   'flipics' flip each IC to analgesia polarity via corr with pain (default true);
 %             false = keep the delivered IC sign so this figure is consistent with
 %             the rest of the pipeline. The AXES stay analgesia-oriented either way.
+%             NB since ica_build_datamat gained 'SignBy','contrast' the delivered
+%             ICs are ALREADY analgesia-oriented, anchored on the grand-mean
+%             contrast map. flipics=true then re-anchors them on behaviour
+%             instead, which can disagree per IC and leave this figure's
+%             polarities out of step with every other IC figure. run_ica passes
+%             false for that reason; prefer false unless you specifically want
+%             the behaviour-anchored version.
 %   'out'     figure path (default outputs/fig_ica_valence_biplot.png)
 
 p=inputParser;
-addParameter(p,'datamat','data/datamat_ica/datamat.mat');
-addParameter(p,'contrast_map','data/contrast_map.mat');
-addParameter(p,'contrast_cells','data/contrast_cells.mat');
-addParameter(p,'atlas_cache','outputs/ica_cache/atlas_coarse.mat');
+addParameter(p,'datamat',nps_path('data/datamat_ica/datamat.mat'));
+addParameter(p,'contrast_map',nps_path('data/contrast_map.mat'));
+addParameter(p,'contrast_cells',nps_path('data/contrast_cells.mat'));
+addParameter(p,'atlas_cache',nps_path('outputs/ica_cache/atlas_coarse.mat'));
 addParameter(p,'drop',{'IC10'});
 addParameter(p,'names',{'pag-br','l-br','nps','thal','sup par','visual','pdmn','pon_br','vmpfc-amg'});
 addParameter(p,'icscale','auto');
 addParameter(p,'flipics',true);   % flip each IC to analgesia polarity (corr with pain<0);
                                   % false = keep delivered sign (consistent w/ other figs). Axes unaffected.
-addParameter(p,'out','outputs/fig_ica_valence_biplot.png');
+addParameter(p,'out',nps_path('outputs/fig_ica_valence_biplot.png'));
 parse(p,varargin{:}); cfg=p.Results;
 GRP={'Cognitive','Conditioning','Control','Mindfulness','Placebo','Placebo_C','Remifentanil','Social'};
 ica_add_toolboxes();
@@ -50,7 +57,7 @@ D=load(cfg.datamat,'ica_maps','ica_A','tbl2','cl_mat'); Sall=D.ica_maps; A=D.ica
 K0=size(Sall,1); drop=cfg.drop; if ~iscell(drop)&&~isnumeric(drop), drop={drop}; end
 if isnumeric(drop), keepIC=setdiff(1:K0,drop(:)'); else, keepIC=setdiff(1:K0,cellfun(@(s)sscanf(s,'IC%d'),drop)); end
 S=Sall(keepIC,:); Ak=A(:,keepIC); nIC=numel(keepIC);
-CCd=load(cfg.contrast_cells,'contrastCells'); X=cat(1,CCd.contrastCells{:});   % 1736 x 518
+CCd=load(cfg.contrast_cells,'contrastCells'); X=cat(1,CCd.contrastCells{:});   % nSubj x 518
 [~,gi]=max(T{:,GRP},[],2);
 
 % ---- projections, oriented so POSITIVE = ANALGESIA ----
@@ -58,9 +65,12 @@ CCd=load(cfg.contrast_cells,'contrastCells'); X=cat(1,CCd.contrastCells{:});   %
 % (x not flipped). Negative-coding ROIs code analgesia by suppression, so the y
 % axis IS flipped (+y = suppression = analgesia). Each IC is sign-flipped so a
 % higher score means more analgesia (corr with pain < 0).
-pain=T.pain; sA=std(Ak,0,1)';
+pain=-analgesia_from_table(T); sA=std(Ak,0,1)';
 if cfg.flipics                                            % per-IC analgesia polarity
-    aflip=-sign(corr(Ak,pain)); aflip(aflip==0)=1;
+    % 'rows','complete': the imaging-only arm has NaN pain. Note this keeps the
+    % ROI projections below on ALL arms -- only this optional polarity flip is
+    % behaviour-derived, so only it needs the complete-case rows.
+    aflip=-sign(corr(Ak,pain,'rows','complete')); aflip(aflip==0)=1;
 else
     aflip=ones(size(Ak,2),1);                            % keep delivered sign
 end

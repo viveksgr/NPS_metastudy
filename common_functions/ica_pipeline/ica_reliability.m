@@ -19,7 +19,7 @@ function Trel = ica_reliability(datamat_path, basis, varargin)
 % Options: 'contrast_cells'(default 'data/contrast_cells.mat'), 'nRep'(20), 'seed'(7).
 
 p = inputParser;
-addParameter(p,'contrast_cells','data/contrast_cells.mat'); addParameter(p,'nRep',20); addParameter(p,'seed',7);
+addParameter(p,'contrast_cells',nps_path('data/contrast_cells.mat')); addParameter(p,'nRep',20); addParameter(p,'seed',7);
 parse(p,varargin{:}); cfg = p.Results;
 ica_add_toolboxes(); rng(cfg.seed); isvox = strcmpi(basis,'voxel');
 
@@ -52,7 +52,7 @@ end
 reliability = mean(V,1,'omitnan')';
 
 Trel = table((1:K)', energyPct, reliability, 'VariableNames',{'IC','energyPct','reliability'});
-outc = sprintf('outputs/ica_reliability_%s.csv',basis); writetable(Trel, outc);
+outc = nps_path(sprintf('outputs/ica_reliability_%s.csv',basis)); writetable(Trel, outc);
 fprintf('\n== ICA per-IC energy & reliability (%s) ==\n', basis);
 fprintf('%3s %9s %12s\n','IC','energy%','reliability');
 for k=1:K, fprintf('IC%-2d %8.1f %12.2f\n', k, energyPct(k), reliability(k)); end

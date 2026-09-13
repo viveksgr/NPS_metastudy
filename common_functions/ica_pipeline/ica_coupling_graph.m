@@ -37,7 +37,7 @@ function ica_coupling_graph(datamat_path, varargin)
 
 p = inputParser;
 addParameter(p,'thr',0.10); addParameter(p,'seed',7);
-addParameter(p,'out','outputs/fig_ica_coupling_graph.png');
+addParameter(p,'out',nps_path('outputs/fig_ica_coupling_graph.png'));
 addParameter(p,'drop',{});
 addParameter(p,'names',{'pag-br','l-br','nps','thal','sup par','visual','pdmn','pon_br','vmpfc-amg'});
 addParameter(p,'signatures',false);

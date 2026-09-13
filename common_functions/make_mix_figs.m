@@ -38,7 +38,7 @@ for i = 1:nS
     box off; hold off;
 end
 sgtitle('Paired on-target shift (5D): loading follows the current arm','FontWeight','bold');
-exportgraphics(gcf, 'outputs/fig_mix_paired.png', 'Resolution', 200);
+exportgraphics(gcf, nps_path('outputs/fig_mix_paired.png'), 'Resolution', 200);
 
 % ---------------- Figure 2: trait stability ----------------
 figure('Position',[50 50 520 420]); hold on;
@@ -59,7 +59,7 @@ title({'Trait stability: does a subject keep their mixture across arms?', ...
     'high = trait-dominated (intervention nudges);  low/neg = intervention overwrites'}, ...
     'FontSize',9,'FontWeight','normal');
 box off; hold off;
-exportgraphics(gcf, 'outputs/fig_mix_trait.png', 'Resolution', 200);
+exportgraphics(gcf, nps_path('outputs/fig_mix_trait.png'), 'Resolution', 200);
 
 disp('mixture figures written');
 

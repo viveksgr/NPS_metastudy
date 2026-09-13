@@ -22,7 +22,7 @@ addParameter(p,'names',{'pag-br','l-br','nps','thal','sup par','visual','pdmn','
 % bars are independent of each other); 'z' = z-score (subtracts grand mean, so
 % bars are relative to the average class); 'raw' = raw score units
 addParameter(p,'metric','d');
-addParameter(p,'out','outputs/fig_ica_class_profiles.png');
+addParameter(p,'out',nps_path('outputs/fig_ica_class_profiles.png'));
 parse(p,varargin{:}); cfg = p.Results;
 GRP = {'Cognitive','Conditioning','Control','Mindfulness','Placebo','Placebo_C','Remifentanil','Social'};
 

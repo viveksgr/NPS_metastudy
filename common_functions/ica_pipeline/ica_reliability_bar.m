@@ -16,8 +16,8 @@ function res = ica_reliability_bar(datamat_path, basis, varargin)
 p = inputParser;
 addParameter(p,'nRep',15); addParameter(p,'seed',7);
 addParameter(p,'names',{'pag-br','l-br','nps','thal','sup par','visual','pdmn','pon_br','vmpfc-amg'});
-addParameter(p,'contrast_cells','data/contrast_cells.mat');
-addParameter(p,'out','outputs/fig_ica_reliability_bar.png');
+addParameter(p,'contrast_cells',nps_path('data/contrast_cells.mat'));
+addParameter(p,'out',nps_path('outputs/fig_ica_reliability_bar.png'));
 parse(p,varargin{:}); cfg = p.Results;
 ica_add_toolboxes(); rng(cfg.seed); isvox = strcmpi(basis,'voxel');
 

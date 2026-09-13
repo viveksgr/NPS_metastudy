@@ -20,7 +20,7 @@ function R = ica_stability(basis, varargin)
 
 p = inputParser;
 addParameter(p,'Ks',[10 15 20 25]); addParameter(p,'nRep',10);
-addParameter(p,'contrast_cells','data/contrast_cells.mat'); addParameter(p,'seed',7);
+addParameter(p,'contrast_cells',nps_path('data/contrast_cells.mat')); addParameter(p,'seed',7);
 addParameter(p,'out','');
 parse(p,varargin{:}); cfg = p.Results;
 ica_add_toolboxes(); rng(cfg.seed); isvox = strcmpi(basis,'voxel');
@@ -58,7 +58,7 @@ for ki=1:numel(Ks), plot(1:Ks(ki), spectra{ki},'-o','Color',cmap(ki,:),'LineWidt
 yline(0.8,'k--','stable (0.8)'); ylim([0 1]);
 xlabel('component rank (sorted by stability)'); ylabel('mean split-half |correlation|');
 title(sprintf('ICA component stability vs K (%s)',basis)); legend('Location','northeast'); box off;
-out = cfg.out; if isempty(out), out = sprintf('outputs/fig_ica_stability_%s.png',basis); end
+out = cfg.out; if isempty(out), out = nps_path(sprintf('outputs/fig_ica_stability_%s.png',basis)); end
 exportgraphics(gcf, out, 'Resolution',150); fprintf('[%s] wrote %s\n', basis, out);
 
 R = struct('basis',basis,'Ks',Ks,'spectra',{spectra},'nStable',nStable);

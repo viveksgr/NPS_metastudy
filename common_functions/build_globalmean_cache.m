@@ -31,8 +31,8 @@ function cachePath = build_globalmean_cache(varargin)
 % See also RUN_GLOBALMEAN_BYGROUP, PLOTGLOBALMEANBARS, RUN_GLOBALMEANS.
 
 p = inputParser;
-addParameter(p,'Source','data/contrast_cells.mat',@(x)ischar(x)||isstring(x));
-addParameter(p,'Out','outputs/globalmeans_cache.mat',@(x)ischar(x)||isstring(x));
+addParameter(p,'Source',nps_path('data/contrast_cells.mat'),@(x)ischar(x)||isstring(x));
+addParameter(p,'Out',nps_path('outputs/globalmeans_cache.mat'),@(x)ischar(x)||isstring(x));
 addParameter(p,'Verbose',true,@islogical);
 parse(p,varargin{:});
 F = char(p.Results.Source); cachePath = char(p.Results.Out);

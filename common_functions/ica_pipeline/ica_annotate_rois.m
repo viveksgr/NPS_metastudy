@@ -13,9 +13,9 @@ function Tann = ica_annotate_rois(datamat_path, varargin)
 %          'nTop'(6), 'contrast_cells'('data/contrast_cells.mat'), 'relcsv'('outputs/ica_reliability_roi.csv').
 
 p = inputParser;
-addParameter(p,'atlas','canlab2024_coarse_fmriprep20_2mm'); addParameter(p,'cachedir','outputs/ica_cache');
-addParameter(p,'nTop',6); addParameter(p,'contrast_cells','data/contrast_cells.mat');
-addParameter(p,'relcsv','outputs/ica_reliability_roi.csv');
+addParameter(p,'atlas','canlab2024_coarse_fmriprep20_2mm'); addParameter(p,'cachedir',nps_path('outputs/ica_cache'));
+addParameter(p,'nTop',6); addParameter(p,'contrast_cells',nps_path('data/contrast_cells.mat'));
+addParameter(p,'relcsv',nps_path('outputs/ica_reliability_roi.csv'));
 parse(p,varargin{:}); cfg = p.Results;
 ica_add_toolboxes();
 
@@ -27,9 +27,11 @@ M = load(datamat_path,'ica_maps','ica_A','tbl2'); maps=M.ica_maps; A=M.ica_A; T=
 K = size(maps,1);
 assert(size(maps,2)==numel(labels),'map ROIs %d != atlas labels %d',size(maps,2),numel(labels));
 energyPct = 100*((vecnorm(A,2,1)').*vecnorm(maps,2,2)); energyPct = energyPct/sum(energyPct)*100;
-NPSz=zscore(T.NPS); SIz=zscore(T.SIIPS); pz=zscore(T.pain);
+NPSz=zscore(T.NPS); SIz=zscore(T.SIIPS); pz=zscore_omitnan(-analgesia_from_table(T));   % pain-oriented; NaN-safe (see zscore_omitnan)
 rN=zeros(K,1); rS=rN; rP=rN;
-for k=1:K, lk=T.(sprintf('IC%d',k)); rN(k)=corr(lk,NPSz); rS(k)=corr(lk,SIz); rP(k)=corr(lk,pz); end
+% 'rows','complete' on the pain correlation: the imaging-only arm has NaN
+% pain, and a plain corr would return NaN for every IC.
+for k=1:K, lk=T.(sprintf('IC%d',k)); rN(k)=corr(lk,NPSz); rS(k)=corr(lk,SIz); rP(k)=corr(lk,pz,'rows','complete'); end
 
 % reliability: reuse csv if it matches K, else recompute
 rel = nan(K,1);
@@ -52,7 +54,7 @@ end
 
 Tann = table((1:K)',energyPct,rel,rN,rS,rP,posStr,negStr, ...
     'VariableNames',{'IC','energyPct','reliability','rNPS','rSIIPS','rPain','top_pos_ROIs','top_neg_ROIs'});
-outc='outputs/ica_roi_annotations.csv'; writetable(Tann,outc);
+outc=nps_path('outputs/ica_roi_annotations.csv'); writetable(Tann,outc);
 
 fprintf('\n=================== ROI-ICA component annotations (K=%d) ===================\n',K);
 for k=1:K

@@ -25,8 +25,12 @@ C = cfg.COORDS; k = numel(C);
 
 % -------------------- Build working table --------------------
 S = load(cfg.MAT); T = S.tbl2;
+% This analysis models relief, so it runs on the arms that have ratings.
+% The imaging-only arm(s) stay in tbl2 for the neural analyses; dropping them
+% here is explicit because fitcdiscr and the CV splits below do not skip NaN.
+[~, T] = has_behavior(T);
 W = table();
-W.relief = -T.pain;                         % larger = more relief
+W.relief = analgesia_from_table(T);         % larger = more relief
 W.StudyID = categorical(T.StudyID);   % numeric w/ gaps -> must be a grouping variable
 Z = T{:,C};
 Z = (Z - mean(Z)) ./ std(Z);                % global z-score -> standardized betas

@@ -37,7 +37,7 @@ addParameter(p,'nperm',1000); addParameter(p,'fdr',0.05);
 addParameter(p,'signatures',false);   % add NPS & SIIPS as square feature-nodes
 addParameter(p,'layoutthr',0.10);     % |weight| threshold for the LAYOUT only (fixes positions)
 addParameter(p,'correct',true);       % true = BH-FDR; false = raw uncorrected p (fdr is the alpha)
-addParameter(p,'out','outputs/fig_ica_biplot_graph.png');
+addParameter(p,'out',nps_path('outputs/fig_ica_biplot_graph.png'));
 parse(p,varargin{:}); cfg = p.Results; rng(cfg.seed); THR = cfg.thr; LTHR = cfg.layoutthr;
 GRP = {'Cognitive','Conditioning','Control','Mindfulness','Placebo','Placebo_C','Remifentanil','Social'};
 

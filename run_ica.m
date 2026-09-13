@@ -9,10 +9,16 @@
 %
 % Requirements (edit paths in common_functions/ica_pipeline/ica_add_toolboxes.m):
 %   FastICA, SPM12, CanlabCore, Neuroimaging_Pattern_Masks.
-% Data:
+% Data (both written by build_dataframes.m):
 %   data/contrast_cells.mat  (contrastCells [ROI], data_cell2 [voxel canlab objects],
 %                             Group_labels, StudyID)
-%   data/datamat.mat         (tbl2 base table with StudyLabel/dummies/pain/NPS/SIIPS)
+%   data/datamat_base.mat    (tbl2 base table with StudyLabel/dummies/pain/NPS/SIIPS)
+%
+% This script APPENDS the IC columns to that base table and writes
+% data/datamat_ica/datamat.mat. run_displays.m reads data/datamat.mat, which is a
+% published SNAPSHOT of that output, not a live mirror -- copy it over when you
+% want run_displays to pick up a new ICA solution (see the reminder printed at
+% the end).
 %
 % Outputs land in outputs/. Heavy steps (voxel build/stability, montages) take a
 % few minutes each; toolbox loads (atlas, voxel template) are cached in
@@ -34,8 +40,13 @@ DO_CLASSPROF = true;    % 11. per-IC profile across the 8 intervention classes
 DO_VALENCE   = true;    % 12. valence biplot (analgesia pos/neg-coding ROI space)
 K = 10;
 
-ROI_MAT = 'data/datamat_ica/datamat.mat';
-VOX_MAT = 'data/datamat_ica_voxel/datamat_ica_voxel.mat';
+BASE_MAT = nps_path('data/datamat_base.mat');                       % from build_dataframes
+ROI_MAT = nps_path('data/datamat_ica/datamat.mat');
+VOX_MAT = nps_path('data/datamat_ica_voxel/datamat_ica_voxel.mat');
+DISP_MAT = nps_path('data/datamat.mat');                            % what run_displays reads
+
+assert(exist(BASE_MAT,'file')==2, ...
+    'run_ica: %s not found -- run build_dataframes first.', BASE_MAT);
 
 % --- IC labelling + figure config (single source of truth) --------------
 % IC10 is unreliable + low energy, so it is dropped from the 9-node graph and
@@ -53,8 +64,8 @@ SLICE_COORDS(6,:) = [-18 -94 22];
 
 %% 1. Build ICA datamats -------------------------------------------------
 if DO_BUILD
-    ica_build_datamat('roi',  'K',K);       % -> ROI_MAT
-    ica_build_datamat('voxel','K',K);       % -> VOX_MAT  (needs CanlabCore)
+    ica_build_datamat('roi',  'K',K, 'datamat',BASE_MAT);   % -> ROI_MAT
+    ica_build_datamat('voxel','K',K, 'datamat',BASE_MAT);   % -> VOX_MAT (needs CanlabCore)
 end
 
 %% 2. Split-half stability ----------------------------------------------
@@ -118,6 +129,11 @@ if DO_VALENCE
 end
 
 fprintf('\n############ RUN_ICA done ############\n');
+if exist(ROI_MAT,'file')==2
+    fprintf(['\nrun_displays.m reads %s, which is a published snapshot rather ' ...
+             'than a live mirror.\nTo promote this ICA solution to it:\n' ...
+             '    copyfile(''%s'', ''%s'')\n'], DISP_MAT, ROI_MAT, DISP_MAT);
+end
 
 %% ICA Biplot (ICs + intervention means; permutation-significant edges)
 ica_biplot_graph(ROI_MAT,'drop',DROP_IC,'names',IC_NAMES,'nperm',1000,'fdr',0.05,'thr',0.2,'signatures',false)

@@ -28,7 +28,7 @@ function o2 = plot_contrast_montage(mapInput, varargin)
 
 p = inputParser;
 addParameter(p,'ts',[]); addParameter(p,'var','');
-addParameter(p,'title',''); addParameter(p,'out','outputs/fig_contrast_map.png');
+addParameter(p,'title',''); addParameter(p,'out',nps_path('outputs/fig_contrast_map.png'));
 addParameter(p,'resample',false); addParameter(p,'res',130);
 parse(p,varargin{:}); cfg = p.Results;
 

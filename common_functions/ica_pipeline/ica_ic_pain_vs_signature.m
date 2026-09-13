@@ -21,7 +21,7 @@ function res = ica_ic_pain_vs_signature(datamat_path, varargin)
 p = inputParser;
 addParameter(p,'drop',{'IC10'});
 addParameter(p,'names',{'pag-br','l-br','nps','thal','sup par','visual','pdmn','pon_br','vmpfc-amg'});
-addParameter(p,'out','outputs/fig_ica_ic_pain_vs_signature.png');
+addParameter(p,'out',nps_path('outputs/fig_ica_ic_pain_vs_signature.png'));
 parse(p,varargin{:}); cfg = p.Results;
 
 D=load(datamat_path); T=D.tbl2;
@@ -33,9 +33,12 @@ icv=icv(keep); nums=nums(keep); K=numel(icv);
 lbl=arrayfun(@(k) tern(nums(k)<=numel(cfg.names)&&~isempty(cfg.names{nums(k)}), ...
     @()cfg.names{nums(k)}, @()sprintf('IC%d',nums(k))), 1:K, 'UniformOutput',false);
 
+% Pain betas, so restrict to the arms with ratings -- including for the
+% ancillary signature correlations, so the whole struct reports one sample.
+[~, T] = has_behavior(T);
 sid=double(T.StudyID); ICr=T{:,icv};
 sc=@(X) studycenter(zscore(X),sid);
-IC=sc(ICr); y=sc(T.pain);
+IC=sc(ICr); y=sc(-analgesia_from_table(T));
 [beta,se]=ols(IC,y);                       % within-study pain betas (ICs only)
 rN=corr(ICr,T.NPS); rS=corr(ICr,T.SIIPS);  % overall signature correlations
 
