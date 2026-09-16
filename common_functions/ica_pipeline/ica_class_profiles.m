@@ -1,73 +1,263 @@
 function res = ica_class_profiles(datamat_path, varargin)
-% ICA_CLASS_PROFILES  Small bar plot per IC showing its mean score across the 8
-% intervention classes (whether that IC runs high or low in each class). Bars are
-% colored by cl_mat (one color per class), error bars = SEM over that class's
-% subjects. By default the metric is an uncentered effect size (mean/SD vs the
-% IC's zero), so each class bar stands on its own rather than relative to the
-% average class (which is what z-scoring would give). See 'metric'.
+% ICA_CLASS_PROFILES  Image plot of IC x intervention class, starring the ICs
+% that actually distinguish the classes.
 %
 %   ica_class_profiles('data/datamat_ica/datamat.mat')
+%   ica_class_profiles(ROI_MAT,'names',IC_NAMES)
 %
-% Uses ica_A (subject x IC scores) and the one-hot class columns in tbl2; cl_mat
-% (8 x 3) supplies the class colors, assumed in the class order below.
+% One row per IC, one column per intervention class, colour = how high or low
+% that IC runs in that class. Rows are in the same units for every IC (see
+% 'metric'), so the whole image shares one scale and colours are comparable
+% across rows as well as along them.
 %
-% Options: 'comps'(1:9, ignores IC10), 'names', 'metric'('d'|'z'|'raw'), 'out'.
-% metric 'd' (default) = mean/SD effect size vs zero (bars independent of each
-% other); 'z' = z-score (centered, bars relative to the average class).
+% THE STAR. A '*' next to an IC's label means that IC's loadings differ across
+% the 8 classes -- one-way ANOVA at 'alpha'. Without it the image is only a
+% picture: several components here have a striking-looking profile that is
+% nothing but 43 arms' worth of noise arranged in 8 bins.
+%
+% CORRECTED OR NOT ('correct'). BH-FDR across the ICs is right when each IC is
+% a hypothesis being tested; it is too strict when the star is a descriptive
+% screen for systematic effects, which is what it is used for here -- no claim
+% is being made that a PARTICULAR IC distinguishes interventions. On this
+% dataset the difference is large (4 starred corrected vs 9 uncorrected), so
+% the setting is explicit rather than assumed, and the title says which was
+% used. Both p and q are always written to the tests CSV either way.
+%
+% THE TEST IS NOT A SELECTION RULE. With 43 arms in 8 unbalanced classes and
+% df = (7,35) the power is modest, so failing it is not evidence of absence.
+% Do not use it to drop components -- it would have discarded most of the ones
+% that carry systematic intervention structure.
+%
+% THE TEST IS ON ARM MEANS, NOT SUBJECTS, AND THAT IS THE WHOLE POINT. Study is
+% nearly confounded with intervention in this dataset, so subjects are not
+% independent observations of a class: a class is a handful of arms, each one a
+% single acquisition of tens to hundreds of people. An ANOVA over 1758 subjects
+% would have df2 ~ 1750 and return tiny p-values for any class with a slightly
+% unusual arm in it -- the same pseudo-replication that made a global-mean LME
+% report p = 4e-7 against a true p ~ .15. Aggregating to the 43 arms first gives
+% df = (7, 35) and cannot degenerate that way. Arms are unweighted: an arm is
+% one acquisition regardless of how many subjects it scanned, which is the
+% conservative meta-analytic unit.
+%
+% Arm identity is NOT in tbl2 -- its StudyLabel is the class (8 values) and its
+% StudyID is paper-level (37) -- so the 43 arms are reconstructed from the ROI
+% cache's cell sizes, and the class implied by those arms is asserted against
+% tbl2's one-hot columns before anything is computed.
+%
+% Name-value options:
+%   'comps'     ICs to show (default: all in the datamat)
+%   'names'     per-IC labels indexed by IC number (default IC<k>)
+%   'metric'    'd' (default) mean/SD, an uncentered effect size against the
+%               IC's own zero, so each class stands on its own; 'z' z-scores
+%               first, making the colours relative to the average class;
+%               'raw' score units
+%   'alpha'     significance level for the star (default 0.05)
+%   'correct'   BH-FDR across ICs before starring (default true). false stars
+%               on uncorrected p -- the descriptive reading; see above.
+%   'order'     row order: 'profile' (default) puts ICs with similar class
+%               profiles next to each other, via average linkage on
+%               correlation distance across the 8 class means with optimal leaf
+%               ordering. This is DISPLAY ONLY -- no clustering is reported,
+%               nothing is grouped, and the CSVs stay in IC order (with a 'row'
+%               column recording where each landed). 'ic' keeps IC order.
+%               Correlation over 8 points is noisy, so read the ordering as a
+%               convenience for the eye, not as structure.
+%   'clim'      colour limit (default: max |value| in the image)
+%   'roi_cells' ROI cache for arm identity (default via ica_roi_cells)
+%   'Coverage'/'MinFrac'  passed to ica_roi_cells (defaults 95 / 0.5)
+%   'out'       figure stem (default outputs/fig_ica_class_profiles); save_fig
+%               writes .png/.fig/.pdf, plus outputs/ica_class_profiles.csv
+%               (per IC x class mean/sem/n) and
+%               outputs/ica_class_profiles_tests.csv (per-IC F, df, p, q, star)
+%
+% Returns res with .classes .comps .mean .sem .F .p .q .star, and .tests -- a
+% sorted table of IC / Label / F / df / p / q / distinguishes, which is also
+% displayed and written to outputs/ica_class_profiles_tests.csv.
+%
+% See also ICA_DROP_BELOW, ICA_SCORE_SIMILARITY.
 
 p = inputParser;
-addParameter(p,'comps',1:9);
-addParameter(p,'names',{'pag-br','l-br','nps','thal','sup par','visual','pdmn','pon_br','vmpfc-amg'});
-% metric: 'd' = mean/SD, uncentered effect size vs the IC's zero (default; class
-% bars are independent of each other); 'z' = z-score (subtracts grand mean, so
-% bars are relative to the average class); 'raw' = raw score units
+addParameter(p,'comps',[]);
+addParameter(p,'names',{});
 addParameter(p,'metric','d');
+addParameter(p,'alpha',0.05,@(x)isnumeric(x)&&isscalar(x)&&x>0&&x<1);
+addParameter(p,'correct',true,@islogical);
+addParameter(p,'order','profile',@(x)any(strcmpi(x,{'profile','ic'})));
+addParameter(p,'clim',[]);
+addParameter(p,'roi_cells','');
+addParameter(p,'Coverage',95); addParameter(p,'MinFrac',0.5);
 addParameter(p,'out',nps_path('outputs/fig_ica_class_profiles.png'));
 parse(p,varargin{:}); cfg = p.Results;
 GRP = {'Cognitive','Conditioning','Control','Mindfulness','Placebo','Placebo_C','Remifentanil','Social'};
+nG = numel(GRP);
 
-D = load(datamat_path,'ica_A','tbl2','cl_mat'); A = D.ica_A; T = D.tbl2; cl = D.cl_mat;
+D = load(datamat_path,'ica_A','tbl2'); A = D.ica_A; T = D.tbl2;
 [~,gi] = max(T{:,GRP},[],2);                      % class index per subject
-comps = cfg.comps; nc = numel(comps); nG = 8;
-Sc = A(:,comps);                                  % scores to profile
+K = size(A,2);
+comps = cfg.comps; if isempty(comps), comps = 1:K; end
+comps = comps(:)'; nc = numel(comps);
+
+% ---- arm identity, from the ROI cache (not available in tbl2) ----------
+rc = cfg.roi_cells;
+if isempty(rc), rc = ica_roi_cells([], 'Coverage',cfg.Coverage,'MinFrac',cfg.MinFrac); end
+S = load(rc,'contrastCells','Group_labels');
+ni = cellfun(@(x) size(x,1), S.contrastCells(:));
+assert(sum(ni)==height(T), ...
+    'ica_class_profiles: ROI cache has %d rows, datamat %d', sum(ni), height(T));
+arm = repelem((1:numel(ni))', ni);
+armClass = strrep(S.Group_labels(:), '+', '_');
+[tf, armGi] = ismember(armClass, GRP);
+assert(all(tf), 'ica_class_profiles: unknown class label(s): %s', ...
+    strjoin(armClass(~tf), ', '));
+% The arms and the table must agree about which class each subject is in;
+% otherwise every profile below is a permutation of the truth.
+assert(isequal(armGi(arm), gi), ...
+    ['ica_class_profiles: %d subject rows disagree between the ROI cache arms ' ...
+     'and tbl2''s class columns -- the cache and the datamat are out of sync.'], ...
+    sum(armGi(arm) ~= gi));
+
+% ---- the image values -------------------------------------------------
+Sc = A(:,comps);
 switch lower(cfg.metric)
-    case 'z',   S = zscore(Sc);                   % centered (subtract grand mean)
-    case 'raw', S = Sc;                           % raw units
-    otherwise,  S = Sc ./ std(Sc,0,1);            % 'd': effect size vs zero, no centering
+    case 'z',   V = zscore(Sc);          ylab = 'score (z, centered)';
+    case 'raw', V = Sc;                  ylab = 'score (a.u.)';
+    otherwise,  V = Sc ./ std(Sc,0,1);   ylab = 'effect size (mean/SD vs zero)';
 end
-switch lower(cfg.metric)
-    case 'z',   ylab='score (z, centered)'; ttl='mean z-score \pm SEM (centered)';
-    case 'raw', ylab='score (a.u.)';        ttl='mean score \pm SEM';
-    otherwise,  ylab='effect size (mean/SD)'; ttl='mean/SD \pm SEM (uncentered, vs zero)';
-end
-
-mu = zeros(nG,nc); se = zeros(nG,nc);
-for j=1:nc, for g=1:nG, x=S(gi==g,j); mu(g,j)=mean(x); se(g,j)=std(x)/sqrt(numel(x)); end, end
-res = struct('classes',{GRP},'comps',comps,'mean',mu,'sem',se);
-
-nr = ceil(nc/3); nCol = min(3,nc);
-figure('Position',[30 30 1150 260*nr+120],'Color','w');
-yl = [min(mu(:)-se(:)) max(mu(:)+se(:))]*1.15;
-for j=1:nc
-    r=ceil(j/3); c=mod(j-1,3);
-    ax=axes('Position',[0.06+c*0.315, 1-(0.09+r*0.285), 0.26, 0.21]); hold(ax,'on');
-    b=bar(ax,1:nG,mu(:,j),'FaceColor','flat','EdgeColor','none'); b.CData=cl(1:nG,:);
-    errorbar(ax,1:nG,mu(:,j),se(:,j),'k','linestyle','none','LineWidth',0.6,'CapSize',3);
-    yline(ax,0,'k-');
-    k=comps(j); nm=''; if k<=numel(cfg.names)&&~isempty(cfg.names{k}), nm=cfg.names{k}; end
-    title(ax,sprintf('IC%d  %s',k,nm),'Interpreter','none','FontSize',10);
-    set(ax,'XTick',1:nG,'XTickLabel',[],'FontSize',8); xlim(ax,[0.4 nG+0.6]); ylim(ax,yl);
-    if c==0, ylabel(ax,ylab,'FontSize',8); end
-    try, ax.Toolbar.Visible='off'; catch, end
+mu = zeros(nc,nG); se = zeros(nc,nG); nSub = zeros(1,nG);
+for g = 1:nG
+    m = gi==g; nSub(g) = sum(m);
+    mu(:,g) = mean(V(m,:),1)';
+    se(:,g) = (std(V(m,:),0,1) ./ sqrt(sum(m)))';
 end
 
-% class color legend strip along the bottom
-axL=axes('Position',[0.06 0.03 0.9 0.05]); hold(axL,'on'); axis(axL,[0 nG 0 1]); axis(axL,'off');
-for g=1:nG
-    patch(axL,[g-0.97 g-0.72 g-0.72 g-0.97],[0.25 0.25 0.75 0.75],cl(g,:),'EdgeColor','k','LineWidth',0.4);
-    text(axL,g-0.68,0.5,GRP{g},'FontSize',8,'Interpreter','none');
+% ---- does each IC distinguish the classes? (arm-level ANOVA) ----------
+nArm = numel(ni);
+armMean = zeros(nArm, nc);
+for a = 1:nArm, armMean(a,:) = mean(V(arm==a,:),1); end
+F = nan(nc,1); pv = nan(nc,1); df1 = nan(nc,1); df2 = nan(nc,1);
+for j = 1:nc
+    [pj, tb] = anova1(armMean(:,j), armGi, 'off');
+    pv(j) = pj; F(j) = tb{2,5}; df1(j) = tb{2,3}; df2(j) = tb{3,3};
 end
-sgtitle(['IC profiles across intervention classes (' ttl ')'],'FontWeight','bold','FontSize',13);
-od=fileparts(cfg.out); if ~isempty(od)&&~exist(od,'dir'), mkdir(od); end
-exportgraphics(gcf,cfg.out,'Resolution',150); fprintf('wrote %s\n', cfg.out);
+q = bh_fdr(pv);
+if cfg.correct, star = q < cfg.alpha; else, star = pv < cfg.alpha; end
+
+lbl = cell(1,nc); starred = cell(1,nc); icnum = comps(:);
+for j = 1:nc
+    k = comps(j);
+    if k <= numel(cfg.names) && ~isempty(cfg.names{k}), lbl{j} = cfg.names{k};
+    else, lbl{j} = sprintf('IC%d',k); end
+    starred{j} = lbl{j}; if star(j), starred{j} = [lbl{j} ' *']; end
+end
+
+% Display order only. Computed after the stats so nothing statistical depends
+% on it, and the CSVs below stay in IC order.
+if strcmpi(cfg.order,'profile'), ord = profile_order(mu); else, ord = 1:nc; end
+row = nan(nc,1); row(ord) = (1:nc)';
+
+res = struct('classes',{GRP},'comps',comps,'names',{lbl},'mean',mu,'sem',se, ...
+    'F',F,'p',pv,'q',q,'star',star,'df1',df1,'df2',df2,'nArm',nArm, ...
+    'metric',lower(cfg.metric),'corrected',cfg.correct,'order',ord(:),'row',row);
+
+fprintf('\n== IC x class profile: which ICs distinguish the 8 classes ==\n');
+fprintf('   (one-way ANOVA on %d ARM means, %s, %d ICs)\n', nArm, ...
+    ternary(cfg.correct, sprintf('BH-FDR q < %g', cfg.alpha), ...
+                         sprintf('uncorrected p < %g', cfg.alpha)), nc);
+% The p-values as a table rather than printed lines: displayed here, returned
+% as res.tests, and written to the tests CSV. Sorted by p, but the CSV stays
+% in IC order.
+tests = table(icnum, string(lbl(:)), F, df1, df2, pv, q, star, ...
+    'VariableNames',{'IC','Label','F','df1','df2','p','q','distinguishes'});
+res.tests = sortrows(tests,'p');
+disp(res.tests);
+fprintf('  -> %d of %d ICs distinguish the classes (%s)\n', sum(star), nc, ...
+    ternary(cfg.correct, sprintf('FDR q < %g', cfg.alpha), ...
+                         sprintf('uncorrected p < %g', cfg.alpha)));
+
+% ---- image ------------------------------------------------------------
+cl = cfg.clim; if isempty(cl), cl = max(abs(mu(:))); end
+if cl <= 0, cl = 1; end
+figure('Position',[60 60 max(560, 74*nG+320) max(420, 34*nc+190)],'Color','w');
+ax = axes('Position',[0.26 0.20 0.60 0.70]);
+imagesc(ax, mu(ord,:), [-cl cl]);
+colormap(ax, bwr(129));
+cb = colorbar(ax); cb.Label.String = ylab; cb.Label.FontSize = 9;
+set(ax,'XTick',1:nG,'XTickLabel',GRP,'XTickLabelRotation',35, ...
+    'YTick',1:nc,'YTickLabel',starred(ord), ...
+    'TickLabelInterpreter','none','FontSize',9,'TickLength',[0 0]);
+hold(ax,'on');
+for g = 1.5:1:(nG-0.5), plot(ax,[g g],[0.5 nc+0.5],'-','Color',[1 1 1],'LineWidth',0.6); end
+for j = 1.5:1:(nc-0.5), plot(ax,[0.5 nG+0.5],[j j],'-','Color',[1 1 1],'LineWidth',0.6); end
+title(ax, sprintf('IC profile across intervention classes   (* = distinguishes classes, %s)', ...
+    ternary(cfg.correct, sprintf('FDR q < %g', cfg.alpha), ...
+                         sprintf('uncorrected p < %g', cfg.alpha))), ...
+    'FontSize',11,'FontWeight','bold');
+try, ax.Toolbar.Visible='off'; catch, end
+
+save_fig(cfg.out);
+
+% ---- stats out --------------------------------------------------------
+icid = comps(:); icl = string(lbl(:)); cls = string(GRP(:));
+[gg,jj] = ndgrid(1:nG, 1:nc);                     % mu/se are nc x nG
+muT = mu'; seT = se';                             % -> nG x nc, column-major over (g,j)
+save_stats(table(icid(jj(:)), icl(jj(:)), cls(gg(:)), nSub(gg(:))', ...
+    muT(:), seT(:), repmat(string(lower(cfg.metric)),nG*nc,1), ...
+    'VariableNames',{'IC','Label','Class','nSubj','mean','sem','metric'}), ...
+    'outputs/ica_class_profiles.csv');
+save_stats(table(icid, icl, F, df1, df2, pv, q, star, row, repmat(nArm,nc,1), ...
+    repmat(cfg.correct,nc,1), ...
+    'VariableNames',{'IC','Label','F','df1','df2','p','q','distinguishes', ...
+                     'displayRow','nArm','fdrCorrected'}), ...
+    'outputs/ica_class_profiles_tests.csv');
+end
+
+% -------------------------------------------------------------------------
+function ord = profile_order(mu)
+% Row order that puts similar class profiles adjacent. Average linkage on
+% correlation distance across the class means, with optimal leaf ordering so
+% the sequence itself is meaningful rather than just the tree. Signed
+% correlation on purpose: two ICs with mirror-image profiles are not similar.
+n = size(mu,1);
+ord = 1:n;
+if n < 3, return; end
+R = corr(mu');
+R(~isfinite(R)) = 0;                      % an IC flat across classes -> no similarity
+Dv = 1 - R; Dv = (Dv + Dv')/2; Dv(1:n+1:end) = 0;
+dv = squareform(Dv, 'tovector');
+try
+    Zt = linkage(dv, 'average');
+    try
+        ord = optimalleaforder(Zt, dv);
+    catch
+        f = figure('Visible','off');
+        [~,~,ord] = dendrogram(Zt, 0);
+        close(f);
+    end
+catch ME
+    warning('ica_class_profiles:order', ...
+        'profile ordering failed (%s); keeping IC order', ME.message);
+    ord = 1:n;
+end
+ord = ord(:)';
+end
+
+function q = bh_fdr(pv)
+pv = pv(:); n = numel(pv);
+[ps,ix] = sort(pv,'ascend');
+qs = ps .* n ./ (1:n)';
+for i = n-1:-1:1, qs(i) = min(qs(i), qs(i+1)); end   % enforce monotonicity
+q = nan(n,1); q(ix) = min(qs,1);
+end
+
+function m = bwr(n)
+% blue-white-red, symmetric about zero
+if mod(n,2)==0, n = n+1; end
+h = (n-1)/2; t = linspace(0,1,h+1)';
+lo = [0.19+0.81*t, 0.31+0.69*t, 0.58+0.42*t];      % blue  -> white
+hi = [ones(h+1,1), 1-0.69*t, 1-0.75*t];            % white -> red
+m = [lo; hi(2:end,:)];
+end
+
+function v = ternary(c,a,b)
+if c, v = a; else, v = b; end
 end

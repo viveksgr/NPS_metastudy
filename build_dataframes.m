@@ -13,6 +13,9 @@
 %   data/contrast_cells.mat   data_cell2 (voxelwise fmri_data cells, WM/CSF
 %                             pipeline), contrastCells (ROI averages),
 %                             Group_labels, StudyID, ColNames  [~3 GB]
+%   data/contrast_cells_roi_cov95_f50.mat  contrastCells alone (~6 MB), over the
+%                             coverage-restricted ROI basis; the cache run_ica reads.
+%                             Name carries the coverage rule (ica_roi_cells_path).
 %   data/datamat_base.mat     tbl2 (subject-level base table, 13 cols), cl_mat
 %   data/contrast_axes.mat    tmap_iv/ts from the voxelwise GLM plus the pos/neg
 %                             ROI masks the CPos/CNeg models use
@@ -26,6 +29,19 @@
 %   outputs/coverage_by_arm.csv      % of the grid each arm images
 %   outputs/coverage_by_region.csv   mean % coverage per atlas region
 %   outputs/fig_coverage_map         % of studies imaging each voxel (+ curve)
+%   outputs/coverage_pct.nii         % coverage, analysis grid (not template)
+%   outputs/coverage_mask_p100.nii   binary mask: imaged by ALL studies
+%   outputs/coverage_mask_p90.nii    binary mask: imaged by >=90% of them
+%   outputs/arm_mean_maps.mat        per-arm mean contrast maps (stage 1)
+%   outputs/class_glm.mat            per-class contrasts + permutation nulls
+%   outputs/class_glm_summary.csv    per class: arms, max |diff|, FWE count
+%   outputs/class_glm_count_null.{mat,csv}  suprathreshold counts vs a
+%                                    permutation null (p<.05/.01/.001)
+%   outputs/fig_class_glm_*          one montage per class + omnibus F
+%   outputs/fig_class_slice_grid*    2 x 8 slice grid (top 1% and p<.05)
+%   outputs/fig_omnibus_F           composite: cluster slices + class gradient
+%   outputs/omnibus_F_clusters.csv   cluster table for that figure
+%   outputs/class_slice_grid.csv     slice drawn + threshold per class
 %
 % READ BY
 %   run_ica.m       contrast_cells.mat + datamat_base.mat -> data/datamat_ica/
@@ -59,6 +75,13 @@ DO_PARC    = true;    % 7. parcellation -> contrastCells, pos/neg ROI axes
 DO_DESCR   = true;    % 8. descriptive study-level effect-size figures
 DO_SAVE    = true;    % 9. write data/contrast_cells.mat      (~3 GB)
 DO_LMM     = true;    % 10. linear mixed models               (figures + csv)
+DO_CLASSGLM = false;  % 6b. per-class contrast maps       (OFF: see below)
+% Coverage floor for the class GLM: a voxel is analysed only where at least
+% this FRACTION OF ARMS imaged it. 1.0 = fully balanced, every arm present at
+% every tested voxel (177073 of 232009 brain voxels, 76.3%). Lower it to trade
+% balance for brain volume: 0.9 gives 220694 (95.1%). Without this the brain
+% mask alone let voxels covered by as few as 16 of 43 arms into the test.
+CLASSGLM_ARMFRAC = 1.0;
 
 % Build raw and L2-rescaled alongside data_cell2 so step 3 can compare what each
 % preprocessing stage did. Costs ~6 GB of extra peak memory and buys only the QC
@@ -72,9 +95,16 @@ COMPARE_PIPELINES = true;   %#ok<*UNRCH>
 N_SUBJ_EXPECTED = 1758;
 
 CC_MAT   = nps_path('data/contrast_cells.mat');
+% Coverage restriction for the ROI basis (see nps_analysis_atlas). 95% means
+% "at most one of the 37 studies missing" -- coverage can only take k/37 values,
+% so any cut in (94.6, 97.3] picks the same voxels. 0 disables the restriction.
+COVERAGE    = 95;
+COV_MINFRAC = 0.5;    % drop an ROI keeping less than this fraction of its voxels
 BASE_MAT = nps_path('data/datamat_base.mat');
 AXES_MAT = nps_path('data/contrast_axes.mat');
 COV_MAT  = nps_path('outputs/coverage_fracsub.mat');
+ARM_MAT  = nps_path('outputs/arm_mean_maps.mat');
+CLS_MAT  = nps_path('outputs/class_glm.mat');
 ATLAS    = 'canlab2024_coarse_fmriprep20_2mm';
 
 cfg = nps_study_config();
@@ -299,11 +329,109 @@ if DO_GLM
         if ~isempty(COV.byRegion)
             writetable(COV.byRegion, nps_path('outputs/coverage_by_region.csv'));
         end
-        fprintf('wrote outputs/coverage_by_arm.csv + coverage_by_region.csv\n');
+        % NIfTI, in the ANALYSIS grid, for restricting later analyses (ICA,
+        % voxelwise tests). Not the display template: a mask in template space
+        % is a different grid and would silently misalign with data_cell2.
+        % Verified: dim + affine identical to the analysis grid, and
+        % apply_mask on an arm map gives exactly the expected voxel count.
+        write_coverage_nii(COV);
+        fprintf(['wrote outputs/coverage_by_arm.csv + coverage_by_region.csv ' ...
+                 '+ coverage_pct.nii + coverage_mask_p*.nii\n']);
         clear Scov
     else
         fprintf(['[skip] no %s -- run step 2 once to cache the coverage ' ...
                  'fractions (they cannot be recovered from data_cell2)\n'], COV_MAT);
+    end
+
+    % ---- per-class contrast maps -- OFF BY DEFAULT ----
+    % Run once and parked: at the honest unit of inference (43 arms, class
+    % sizes 3-11) NO class survives FWE on the mean difference (best:
+    % Remifentanil 2.09 vs threshold 2.24). The omnibus F survives in 36
+    % voxels, all insula, peak MNI [-38 8 -4], with the expected ordering
+    % (Remifentanil -0.93 ... Control +0.21). Results are already written to
+    % outputs/class_glm*.{mat,csv} and fig_class_glm_*; set DO_CLASSGLM =
+    % true to regenerate (~5 min given a cached arm_mean_maps.mat, plus ~30
+    % min to rebuild that if data_cell2 is not in memory).
+    %
+    % The planned replacement is a SUBJECT-level voxelwise test with
+    % pseudo-replication handled by permutation within exchangeability
+    % blocks (PALM-style: permute class labels over arms/studies, never over
+    % subjects). Note that is a STATISTICAL fix, not a compute one -- an HPC
+    % makes voxelwise fitlme feasible but does not repair its df, which is
+    % the actual problem (df2 = 1758 vs a permutation-calibrated ~42).
+    if DO_CLASSGLM
+        % ---- per-class contrast maps (arm-level, two-stage random effects) ----
+        % Stage 1: the per-arm mean map. Free here -- data_cell2 is already in
+        % memory; standalone it costs ~30 min just to reload the 3.6 GB cell, which
+        % is why it is cached.
+        if exist('data_cell2','var') && ~isempty(data_cell2)
+            armMean = zeros(size(data_cell2{1}.dat,1), cfg.nInterv, 'single');
+            armSE   = armMean;
+            for ii = 1:cfg.nInterv
+                dd = double(data_cell2{ii}.dat);
+                armMean(:,ii) = single(mean(dd,2));
+                armSE(:,ii)   = single(std(dd,0,2) ./ sqrt(size(dd,2)));
+            end
+            nSubArm = nSub(:)'; volInfo = data_cell2{1}.volInfo;
+            save(ARM_MAT,'armMean','armSE','nSubArm','volInfo','-v7.3');
+            fprintf('wrote %s\n', ARM_MAT);
+        elseif exist(ARM_MAT,'file')
+            Sa = load(ARM_MAT); armMean = Sa.armMean; volInfo = Sa.volInfo; clear Sa
+        else
+            armMean = [];
+            fprintf('[skip] class GLM needs data_cell2 or a cached %s\n', ARM_MAT);
+        end
+
+        % Stage 2: class vs rest across the 43 arms, coverage-masked, with a
+        % permutation FWE threshold. Uses COV from the coverage block above.
+        if ~isempty(armMean) && exist('COV','var')
+            % Brain AND coverage. COV.gmIdx alone is only the brain mask -- the
+            % per-voxel ArmMask decides which arms contribute, but does not stop a
+            % thinly-covered voxel from being tested at all (min was 16 of 43 arms).
+            nArmCov = sum(COV.armMask, 2);
+            clsMask = COV.gmIdx(:) & nArmCov >= ceil(CLASSGLM_ARMFRAC * cfg.nInterv);
+            fprintf('class GLM mask: %d voxels (>=%d/%d arms, %.1f%% of brain)\n', ...
+                sum(clsMask), ceil(CLASSGLM_ARMFRAC*cfg.nInterv), cfg.nInterv, ...
+                100*sum(clsMask)/sum(COV.gmIdx));
+
+            Rcls = run_class_glm(armMean, cfg, 'ArmMask', COV.armMask, ...
+                'Mask', clsMask, 'NPerm', 1000);
+            save(CLS_MAT,'Rcls','-v7.3');
+            writetable(class_glm_summary(Rcls), nps_path('outputs/class_glm_summary.csv'));
+
+            % Does anything survive an uncorrected threshold? Calibrate the
+            % suprathreshold COUNT against a permutation null, not against
+            % alpha*nVox: at 3 arms per class the Welch df is ~2 and p<0.001
+            % admits ~9x too many voxels under the null, so the analytic
+            % expectation makes noise look like overwhelming signal.
+            Ccnt = class_glm_count_null(armMean, cfg, 'ArmMask', COV.armMask, ...
+                'Mask', clsMask, 'NPerm', 500);
+            save(nps_path('outputs/class_glm_count_null.mat'),'Ccnt','-v7.3');
+            writetable(Ccnt.table, nps_path('outputs/class_glm_count_null.csv'));
+            try
+              
+                % Compact 2 x 8 companion: one sagitta  plot_class_glm_maps(Rcls, volInfo);l + axial pair per class.
+                % Both thresholds, because they say different things -- 'top' is a
+                % robust per-class percentile, while p<.05 uncorrected puts 6-11% of
+                % tested voxels above threshold against 5% expected by chance, and
+                % ranks Social/Placebo+C highest despite their being the WEAKEST by
+                % effect size (variance collapse inflating t; see run_class_glm).
+                class_slice_grid(Rcls, volInfo, 'Threshold','top', 'TopPct', 1);
+                class_slice_grid(Rcls, volInfo, 'Threshold','p', 'PThresh', 0.05, ...
+                    'Out', nps_path('outputs/fig_class_slice_grid_p05.png'));
+
+                % The omnibus-F result needs its own figure: 42 voxels cannot be read
+                % off a whole-brain montage, and the finding is the ORDERING of the
+                % class means at those voxels, not the blob. Composite = zoomed
+                % per-cluster slices + the class gradient with every arm as a dot.
+                plot_omnibus_f_figure(Rcls, volInfo, armMean, cfg);
+            catch ME
+                warning('build_dataframes:classglm', ...
+                    'class GLM figures failed (%s); the tables are unaffected.', ME.message);
+            end
+            fprintf('wrote %s + class_glm_summary.csv\n', CLS_MAT);
+        end
+        clear armMean armSE
     end
 
     % % signed-threshold montage over the raw range
@@ -316,7 +444,14 @@ end
 %% 7. Parcellation -> contrastCells + pos/neg ROI axes ------------------
 if DO_PARC
     fprintf('\n--- parcellation (%s) ---\n', ATLAS);
-    atlas = load_atlas(ATLAS);
+    % Coverage-restricted ROI basis: voxels imaged by fewer than COVERAGE% of
+    % the studies are excluded from every ROI mean, and ROIs that keep less
+    % than COV_MINFRAC of their volume are dropped rather than being
+    % represented by their well-covered fragment. Needs coverage_pct.nii, which
+    % step 6 writes -- run this once with DO_GLM on, or set COVERAGE = 0.
+    [atlas, atlas_info] = nps_analysis_atlas('Coverage',COVERAGE, ...
+        'MinFrac',COV_MINFRAC,'AtlasName',ATLAS);
+    nROI = atlas_info.nAfter;
     f_correct = cell(1, numel(data_cell2));
     contrastCells = apply_parc_contrasiobj(data_cell2, atlas, f_correct);
 
@@ -325,15 +460,15 @@ if DO_PARC
     % CPos/CNeg below are "ROIs where the average low-minus-high-pain contrast
     % is positive / negative", nothing to do with placebo.
     c_map = extract_roi_averages(tmap_iv, atlas);
-    roi_means = zeros(1, numel(atlas.labels));
-    for nn = 1:numel(atlas.labels), roi_means(nn) = median(c_map(nn).dat); end
+    roi_means = zeros(1, nROI);
+    for nn = 1:nROI, roi_means(nn) = median(c_map(nn).dat); end
     idx_pos = roi_means >  ts(1);
     idx_neg = roi_means < -ts(2);
     fprintf('%d pos-coding / %d neg-coding ROIs of %d\n', ...
-        sum(idx_pos), sum(idx_neg), numel(atlas.labels));
+        sum(idx_pos), sum(idx_neg), nROI);
 
     % study-level ROI means/SEMs over the selected ROIs
-    idx_n = 1:numel(atlas.labels);
+    idx_n = 1:nROI;
     idx   = [idx_n(idx_pos) idx_n(idx_neg)];
     sm = cellfun(@(x) mean(x),                  contrastCells, 'UniformOutput', false);
     ss = cellfun(@(x) std(x)./sqrt(size(x,1)),  contrastCells, 'UniformOutput', false);
@@ -342,7 +477,7 @@ if DO_PARC
     studymean_corr = corrcoef(studymean_reg_(:,idx));
 
     save(AXES_MAT,'tmap_iv','pmap_iv','ts','df','roi_means','idx_pos','idx_neg', ...
-        'idx','studymean_reg_','studysem_reg_','studymean_corr','ATLAS');
+        'idx','studymean_reg_','studysem_reg_','studymean_corr','ATLAS','atlas_info');
     fprintf('wrote %s\n', AXES_MAT);
 end
 
@@ -391,19 +526,19 @@ if DO_DESCR
     % plotCohensD_bivariate_byGroup has no NaN handling of its own, and the
     % neural-only arm has no behavioural d, so pair only the rows defined on
     % both axes. (The univariate plotCohensD_byGroup drops them itself.)
-    [cA, cB, gAB] = drop_undefined(cohensD, cohensD_analg, cfg.Group_labels);
-    fprintf('bivariate signature-vs-analgesia panels use %d of %d arms\n', ...
-        height(cA), cfg.nInterv);
-    plotCohensD_bivariate_byGroup(cA, cB, gAB, ...
-        'Colors', cfg.cl_mat, 'XLim',[-2.75 1], 'YLim',[-3 0.5], ...
-        'XLabel','NPS','YLabel','Analgesia');
-    save_fig(nps_path('outputs/fig_build_nps_vs_analgesia.png'));
-
-    [cA, cB, gAB] = drop_undefined(cohensD2, cohensD_analg, cfg.Group_labels);
-    plotCohensD_bivariate_byGroup(cA, cB, gAB, ...
-        'Colors', cfg.cl_mat, 'XLim',[-2.75 1], 'YLim',[-3 0.5], ...
-        'XLabel','SIIPS','YLabel','Analgesia');
-    save_fig(nps_path('outputs/fig_build_siips_vs_analgesia.png'));
+    % [cA, cB, gAB] = drop_undefined(cohensD, cohensD_analg, cfg.Group_labels);
+    % fprintf('bivariate signature-vs-analgesia panels use %d of %d arms\n', ...
+    %     height(cA), cfg.nInterv);
+    % plotCohensD_bivariate_byGroup(cA, cB, gAB, ...
+    %     'Colors', cfg.cl_mat, 'XLim',[-2.75 1], 'YLim',[-3 0.5], ...
+    %     'XLabel','NPS','YLabel','Analgesia');
+    % save_fig(nps_path('outputs/fig_build_nps_vs_analgesia.png'));
+    % 
+    % [cA, cB, gAB] = drop_undefined(cohensD2, cohensD_analg, cfg.Group_labels);
+    % plotCohensD_bivariate_byGroup(cA, cB, gAB, ...
+    %     'Colors', cfg.cl_mat, 'XLim',[-2.75 1], 'YLim',[-3 0.5], ...
+    %     'XLabel','SIIPS','YLabel','Analgesia');
+    % save_fig(nps_path('outputs/fig_build_siips_vs_analgesia.png'));
 
     classify_activation_pattern_v2(cohensD.d, cohensD.SE, cohensD2.d, cohensD2.SE, ...
         cfg.Group_labels, 'Colors', cfg.cl_mat);
@@ -438,6 +573,24 @@ end
 % they are still not saved.
 if DO_SAVE
     if DO_PARC
+        % The ROI averages get their OWN small file as well as the append. The
+        % append is a write into a 3.5 GB HDF5 file and fails outright if any
+        % other MATLAB session still holds a handle on it, which is how
+        % contrast_cells.mat ended up with data_cell2 and no contrastCells. The
+        % ICA pipeline reads the small file (see ica_ensure_contrastcells), so
+        % it survives that failure.
+        % The cache path carries the coverage rule, because it decides both the
+        % NUMBER of ROI columns and what each one means -- run_ica must not be
+        % able to pick up a basis built under a different rule.
+        ccroi = ica_roi_cells_path(COVERAGE, COV_MINFRAC);
+        fprintf('\n--- writing contrastCells to %s ---\n', ccroi);
+        Group_labels = cfg.Group_labels; StudyID = cfg.StudyID; ColNames = cfg.ColNames;
+        atlas_name = ATLAS; source_mat = CC_MAT; roi_labels = string(atlas.labels(:));
+        save(ccroi,'contrastCells','Group_labels','StudyID','ColNames', ...
+            'atlas_name','source_mat','atlas_info','roi_labels');
+        save_stats(atlas_info.table, 'outputs/coverage_roi_basis.csv');
+        fprintf('wrote %s\n', ccroi);
+
         fprintf('\n--- appending contrastCells to %s ---\n', CC_MAT);
         save(CC_MAT,'contrastCells','-append');
         fprintf('wrote %s\n', CC_MAT);
@@ -505,7 +658,7 @@ if DO_LMM
     save_fig(nps_path('outputs/fig_lmm_analgesia_by_signatures.png'));
     lmmStats{end+1} = lmm_row('analgesia~NPS+SIIPS', R);
 
-    R = fit_group_lmm(T,'A_z','Display',true);
+    R = fit_group_lmm(T,'analgesia','Display',true);
     plot_group_lmm(R, cfg.cl_mat, 'main', 'Title','Analgesia by intervention class');
     save_fig(nps_path('outputs/fig_lmm_analgesia_bygroup.png'));
     lmmStats{end+1} = lmm_row('analgesia~class', R);
@@ -545,8 +698,8 @@ if DO_LMM
             'build_dataframes: %d ROI rows after masking, T has %d', ...
             size(CMain,1), height(T));
         % CNeg negated so that, like CPos, larger = more analgesia
-        T.CPos = zscore_nan( mean(CMain(:,idx_pos),2));
-        T.CNeg = zscore_nan(-mean(CMain(:,idx_neg),2));
+        T.CPos = ( mean(CMain(:,idx_pos),2));
+        T.CNeg = (-mean(CMain(:,idx_neg),2));
         clear CMain
 
         R = fit_group_lmm(T,'CNeg','Display',true);
@@ -603,22 +756,4 @@ end
 fprintf('\n############ BUILD_DATAFRAMES done ############\n');
 fprintf('next: run_ica (builds data/datamat_ica/datamat.mat), then run_displays\n');
 
-%% =================== local helpers ===================
-function z = zscore_nan(x)
-    z = (x - mean(x,'omitnan')) ./ std(x,'omitnan');
-end
 
-function [A, B, G] = drop_undefined(A, B, G)
-% Keep only rows whose Cohen's d is defined on BOTH axes. Needed because the
-% neural-only arm has imaging (so a signature d) but no ratings (so no
-% behavioural d), and the bivariate plotter does not screen NaNs.
-k = ~isnan(A.d) & ~isnan(B.d);
-A = A(k,:); B = B(k,:); G = G(k);
-end
-
-function T = lmm_row(tag, R)
-    S = R.stats;
-    T = table(repmat(string(tag), height(S), 1), string(S.Name), ...
-        S.Estimate, S.SE, S.tStat, S.DF, S.pValue, ...
-        'VariableNames', {'Model','Term','Estimate','SE','tStat','DF','pValue'});
-end

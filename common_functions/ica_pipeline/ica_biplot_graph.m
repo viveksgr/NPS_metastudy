@@ -1,4 +1,4 @@
-function ica_biplot_graph(datamat_path, varargin)
+function res = ica_biplot_graph(datamat_path, varargin)
 % ICA_BIPLOT_GRAPH  Single-panel "biplot" force graph placing two kinds of node
 % in one space (nodes white; only permutation-significant edges drawn):
 %   circles   = ICs                (subject-level, study-centered loadings)
@@ -28,7 +28,10 @@ function ica_biplot_graph(datamat_path, varargin)
 %   'correct'  apply BH-FDR (default true); false = raw uncorrected p<fdr
 %   'signatures'  add NPS & SIIPS as square feature-nodes (default false); they
 %            enter coupling/presence like ICs and get the same significant edges
-%   'out'    figure path (default outputs/fig_ica_biplot_graph.png)
+%   'out'    figure stem (default outputs/fig_ica_biplot_graph); save_fig writes
+%           .png/.fig/.pdf. Both edge sets go out with their weights, p-values
+%           and significance: outputs/ica_biplot_coupling.csv (feature-feature)
+%           and outputs/ica_biplot_presence.csv (feature-arm).
 
 p = inputParser;
 addParameter(p,'thr',0.10); addParameter(p,'seed',7); addParameter(p,'drop',{'IC10'});
@@ -76,8 +79,8 @@ f0=figure('visible','off'); pl=plot(G,'Layout','force','WeightEffect','inverse',
 XY=[pl.XData; pl.YData]; close(f0);
 
 % ---- significance ----
-sigC = coupling_sig(Fc, sid, cfg.nperm, cfg.fdr, cfg.correct);        % KfxKf
-sigP = presence_sig(Fz, gi, Pdev, cfg.nperm, cfg.fdr, cfg.correct);   % KfxnG
+[sigC, pC] = coupling_sig(Fc, sid, cfg.nperm, cfg.fdr, cfg.correct);        % KfxKf
+[sigP, pP] = presence_sig(Fz, gi, Pdev, cfg.nperm, cfg.fdr, cfg.correct);   % KfxnG
 mask = false(n);
 mask(1:Kf,1:Kf)=sigC; mask(1:Kf,Kf+1:end)=sigP; mask(Kf+1:end,1:Kf)=sigP';
 dff=nnz(mask(1:Kf,1:Kf) & abs(Sw(1:Kf,1:Kf))>=THR & triu(true(Kf),1));
@@ -111,11 +114,31 @@ annotation('textbox',[0.80 0.30 0.19 0.20],'String', ...
      'IC-IC edges: coupling','   red = +, blue = -', '', ...
      'IC-arm edges: distinctive','expression vs mean arm','   red = above, blue = below'}, ...
     'EdgeColor','none','FontSize',9,'FontWeight','bold');
-exportgraphics(gcf, cfg.out, 'Resolution',160); fprintf('wrote %s\n', cfg.out);
+save_fig(cfg.out);
+
+% ---- stats out ---------------------------------------------------------
+% `shown` mirrors the display rule (significant AND |weight| >= thr), so the CSV
+% distinguishes "not significant" from "significant but below the threshold".
+iu = find(triu(true(Kf),1)); [ei,ej] = ind2sub([Kf Kf], iu);
+featS = string(featlbl(:)); clsS = string(GRP(:));
+nSub = arrayfun(@(g) sum(gi==g), (1:nG)');
+res.features = featlbl; res.classes = GRP;
+res.coupling = Cf; res.p_coupling = pC; res.sig_coupling = sigC;
+res.presence = Pres; res.presence_dev = Pdev; res.p_presence = pP; res.sig_presence = sigP;
+save_stats(table(featS(ei), featS(ej), Cf(iu), pC(iu), sigC(iu), ...
+    sigC(iu) & abs(Cf(iu))>=THR, ...
+    'VariableNames',{'FeatureA','FeatureB','r','p','sig','shown'}), ...
+    'outputs/ica_biplot_coupling.csv');
+
+[fi,gj] = ndgrid(1:Kf, 1:nG);
+save_stats(table(featS(fi(:)), clsS(gj(:)), nSub(gj(:)), ...
+    Pres(:), Pdev(:), Pscl(:), pP(:), sigP(:), sigP(:) & abs(Pscl(:))>=THR, ...
+    'VariableNames',{'Feature','Class','nSubj','meanZ','deviation','weight','p','sig','shown'}), ...
+    'outputs/ica_biplot_presence.csv');
 end
 
 % ===================== significance =====================
-function sig = coupling_sig(X, sid, nperm, q, correct)
+function [sig, pval] = coupling_sig(X, sid, nperm, q, correct)
     K=size(X,2); obs=abs(corr(X)); studies=unique(sid);
     idx=arrayfun(@(s) find(sid==s), studies,'UniformOutput',false);
     cnt=zeros(K);
@@ -128,7 +151,7 @@ function sig = coupling_sig(X, sid, nperm, q, correct)
     sig=false(K); sig(iu(keepm))=true; sig=sig|sig';
 end
 
-function sig = presence_sig(ICz, gi, Pobs, nperm, q, correct)
+function [sig, pval] = presence_sig(ICz, gi, Pobs, nperm, q, correct)
     [K,nG]=size(Pobs); N=size(ICz,1); cnt=zeros(K,nG);
     for p=1:nperm
         gp=gi(randperm(N)); Pp=zeros(K,nG);
@@ -157,7 +180,7 @@ function drawEdgesMasked(XY,C,mask,thr)
     vals=abs(C(keep)); mx=max([vals;eps]);
     for i=1:K, for j=i+1:K
         if ~(mask(i,j) && abs(C(i,j))>=thr), continue; end
-        w=abs(C(i,j)); a=0.30+0.70*w/mx; lw=0.8+4.2*w/mx;
+        w=abs(C(i,j)); a=0.30+0.70*w/mx; lw=0.5+5*w/mx;
         if C(i,j)>0, col=[.85 .15 .15]; else, col=[.15 .3 .85]; end
         h=plot(XY(1,[i j]),XY(2,[i j]),'-','LineWidth',lw,'Color',col); h.Color(4)=a;
     end, end

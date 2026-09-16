@@ -29,6 +29,8 @@ function [o2, figCurve] = plot_coverage_map(COV, varargin)
 %               The curve goes to the same stem with '_curve' appended.
 %   'InBrain'   restrict to COV.gmIdx (default true)
 %   'Range'     [lo hi] colour range (default [floor(p1 in mask) 100])
+%   'Alpha'     blob opacity over the anatomical underlay, 0-1 (default 0.55).
+%               1 turns transparency off.
 %   'Resample'  resample to fmriprep20_template before rendering (default true)
 %   'Curve'     draw the coverage curve (default true)
 %   'Res'       raster resolution for the montage (default 200)
@@ -37,7 +39,8 @@ function [o2, figCurve] = plot_coverage_map(COV, varargin)
 % Both figures go through save_fig, so each lands as .pdf/.fig/.png. The montage
 % is written with 'Vector',false: it is an image of tens of thousands of coloured
 % voxels over an anatomical underlay, and a true vector PDF of that is enormous
-% and no sharper.
+% and no sharper. That also PRESERVES THE TRANSPARENCY -- save_fig's usual caveat
+% is that a true vector PDF drops alpha, which would make this montage opaque.
 %
 % See also BUILD_COVERAGE_MAP, PLOT_CONTRAST_MONTAGE, SAVE_FIG.
 
@@ -45,6 +48,7 @@ p = inputParser;
 addParameter(p,'Out',nps_path('outputs/fig_coverage_map.png'),@(x)ischar(x)||isstring(x));
 addParameter(p,'InBrain',true,@islogical);
 addParameter(p,'Range',[],@(x)isempty(x)||(isnumeric(x)&&numel(x)==2));
+addParameter(p,'Alpha',0.55,@(x)isnumeric(x)&&isscalar(x)&&x>0&&x<=1);
 addParameter(p,'Resample',true,@islogical);
 addParameter(p,'Curve',true,@islogical);
 addParameter(p,'Res',200,@(x)isnumeric(x)&&isscalar(x));
@@ -69,8 +73,15 @@ if p.Results.Resample
     obj  = resample_space(obj, tmpl);
 end
 
-o2 = montage(obj, 'compact2', 'noverbose', 'cmaprange', rng, ...
-    'mincolor', [0.16 0.20 0.58], 'maxcolor', [0.99 0.94 0.38]);
+% 'trans' + 'transvalue' blends the blobs with the anatomical underlay. Without
+% it the coverage map is opaque and, since it paints essentially every brain
+% voxel, the montage reads as a flat coloured silhouette with no anatomy at all.
+mont = {'compact2', 'noverbose', 'cmaprange', rng, ...
+        'mincolor', [0.16 0.20 0.58], 'maxcolor', [0.99 0.94 0.38]};
+if p.Results.Alpha < 1
+    mont = [mont, {'trans', 'transvalue', p.Results.Alpha}];
+end
+o2 = montage(obj, mont{:});
 unitp = COV.unit; if strcmp(unitp,'study'), unitp = 'studies'; else, unitp = 'arms'; end
 ttl = char(p.Results.Title);
 if isempty(ttl)
@@ -105,7 +116,7 @@ if p.Results.Curve
     if p.Results.InBrain, ylabel(ax, '% of brain voxels');
     else,                 ylabel(ax, '% of reference grid'); end
     title(ax, sprintf('Coverage curve (%d %s)', COV.nUnit, unitp));
-    xlim(ax,[0 100]); ylim(ax,[ylo 100.6]); grid(ax,'on'); box(ax,'off');
+    xlim(ax,[0 100]); ylim(ax,[0 100.6]); grid(ax,'on'); box(ax,'off');
     [d,b] = fileparts(char(p.Results.Out));
     save_fig(fullfile(d, [b '_curve']), 'Figure', figCurve);
 end

@@ -13,15 +13,21 @@ function ica_slice_grid(datamat_path, varargin)
 %   'coords'   Kx3 mm coordinates (one row per KEPT IC) to override the auto
 %              peak-|z| slice pick; use NaN in a row to auto-pick that IC
 %   'atlas'    atlas name (default 'canlab2024_coarse_fmriprep20_2mm')
+%   'Coverage' voxel coverage cut-off for the ROI basis (default 95; 0 = off)
+%   'MinFrac'  ROI survival floor (default 0.5)
 %   'cachedir' atlas cache dir (default 'outputs/ica_cache')
-%   'out'      output PNG (default 'outputs/fig_ica_slice_grid.png')
-%   'res'      exportgraphics resolution (default 180)
+%   'out'      output stem (default 'outputs/fig_ica_slice_grid'); save_fig
+%              writes .png/.fig/.pdf, plus outputs/ica_slice_grid.csv listing the
+%              slice actually drawn for each IC
+%   'res'      raster resolution (default 180). These are brain slice images, so
+%              the PDF embeds them at this dpi rather than going true-vector.
 
 p = inputParser;
 addParameter(p,'drop',{'IC10'});
 addParameter(p,'names',{'pag-br','l-br','nps','thal','sup par','visual','pdmn','pon_br','vmpfc-amg'});
 addParameter(p,'zthr',2); addParameter(p,'coords',[]);
 addParameter(p,'atlas','canlab2024_coarse_fmriprep20_2mm');
+addParameter(p,'Coverage',95); addParameter(p,'MinFrac',0.5);
 addParameter(p,'cachedir',nps_path('outputs/ica_cache'));
 addParameter(p,'out',nps_path('outputs/fig_ica_slice_grid.png')); addParameter(p,'res',180);
 parse(p,varargin{:}); cfg = p.Results; zthr = cfg.zthr;
@@ -29,10 +35,12 @@ parse(p,varargin{:}); cfg = p.Results; zthr = cfg.zthr;
 ica_add_toolboxes();
 
 % atlas (cached) + IC maps
-af = fullfile(cfg.cachedir,'atlas_coarse.mat');
-if exist(af,'file'), L=load(af,'atlas'); atlas=L.atlas;
-else, atlas=load_atlas(cfg.atlas); if ~exist(cfg.cachedir,'dir'),mkdir(cfg.cachedir);end; save(af,'atlas','-v7.3'); end
+atlas = nps_analysis_atlas('Coverage',cfg.Coverage,'MinFrac',cfg.MinFrac, ...
+    'AtlasName',cfg.atlas,'CacheDir',cfg.cachedir);
 M = load(datamat_path,'ica_maps'); maps = M.ica_maps; Kall = size(maps,1);
+assert(size(maps,2)==atlas.num_regions, ...
+    ['ica_slice_grid: maps have %d ROIs but the atlas has %d -- different ' ...
+     'coverage rules (see nps_analysis_atlas).'], size(maps,2), atlas.num_regions);
 
 % which ICs to keep
 drop = cfg.drop; if ~iscell(drop)&&~isnumeric(drop), drop={drop}; end
@@ -75,6 +83,21 @@ for j=1:K
         'EdgeColor','none','HorizontalAlignment','center','FontSize',7,'Color',[.4 .4 .4]);
 end
 
-exportgraphics(gcf, cfg.out, 'Resolution', cfg.res);
-fprintf('wrote %s\n', cfg.out);
+% Slice images, not line art: a "vector" PDF of these is a huge file of
+% rectangles, so rasterize inside the PDF at cfg.res instead.
+save_fig(cfg.out, 'Vector',false, 'Resolution',cfg.res);
+
+nmv = arrayfun(@(k) tern(k<=numel(cfg.names)&&~isempty(cfg.names{k}), ...
+    @()cfg.names{k}, @()sprintf('IC%d',k)), keep(:), 'UniformOutput',false);
+auto = true(K,1);
+if ~isempty(cfg.coords)
+    nr = min(K,size(cfg.coords,1));
+    auto(1:nr) = any(isnan(cfg.coords(1:nr,:)),2);
 end
+save_stats(table(keep(:), string(nmv(:)), mmC(:,1), mmC(:,2), mmC(:,3), auto, ...
+    repmat(zthr,K,1), ...
+    'VariableNames',{'IC','Label','x_mm','y_mm','z_mm','autoPicked','zthr'}), ...
+    'outputs/ica_slice_grid.csv');
+end
+
+function y=tern(c,f,g), if c, y=f(); else, y=g(); end, end

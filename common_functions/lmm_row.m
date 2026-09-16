@@ -1,0 +1,6 @@
+function T = lmm_row(tag, R)
+    S = R.stats;
+    T = table(repmat(string(tag), height(S), 1), string(S.Name), ...
+        S.Estimate, S.SE, S.tStat, S.DF, S.pValue, ...
+        'VariableNames', {'Model','Term','Estimate','SE','tStat','DF','pValue'});
+end

@@ -3,8 +3,10 @@ function plotDecodeByGroup(R, cl_mat, ttl, varargin)
 %                    overall accuracy, then one coloured bar per intervention
 %                    (within-group recall). Bars are the mean across studies,
 %                    error bars the SEM across studies, and each faded dot is
-%                    one study's value. Asterisks mark a one-sided t-test that
-%                    the study-mean exceeds chance.
+%                    one study's value. Asterisks mark the study-mean exceeding
+%                    the dashed floor -- a permutation test when
+%                    run_decode_study supplied one (R.PermFloor), else the
+%                    original one-sided t-test against analytic chance.
 %
 %   plotDecodeByGroup(R, cl_mat, 'Decode study - LOSO')
 %   plotDecodeByGroup(R, cl_mat, ttl, 'sortBars', true)
@@ -33,10 +35,30 @@ function plotDecodeByGroup(R, cl_mat, ttl, varargin)
 
     accM   = R.AccMean(:);
     accSE  = R.AccSE(:);
-    pGrp   = R.pGrp(:);
     names  = string(R.GRP(:));
     nG     = numel(accM);
     dots   = R.studyByGroup;      % 1xnG cell of per-study values
+
+    % Prefer the permutation floor over the analytic 1/nG line when
+    % run_decode_study computed one: it is where this pipeline actually sits,
+    % and its p-values make no normality assumption about study proportions.
+    % Falls back to analytic chance + t-test for older result structs.
+    usePerm = isfield(R,'PermFloor') && ~isnan(R.PermFloor);
+    if usePerm
+        % pGrpUsed is the canonical "p the figure shows" field; pGrpPerm is the
+        % fallback for structs saved before it existed.
+        if isfield(R,'pGrpUsed'), pGrp = R.pGrpUsed(:); else, pGrp = R.pGrpPerm(:); end
+        if isfield(R,'pOverallUsed'), pOver = R.pOverallUsed; else, pOver = R.pOverallPerm; end
+        floGrp  = R.PermFloorGrp(:);
+        floOver = R.PermFloor;
+        floTxt  = sprintf('permutation floor (%s-level labels)', R.PermScheme);
+    else
+        pGrp    = R.pGrp(:);
+        pOver   = R.pOverall;
+        floGrp  = repmat(R.Chance, nG, 1);
+        floOver = R.Chance;
+        floTxt  = sprintf('chance (1/%d)', nG);
+    end
 
     if size(cl_mat,1) < nG
         error('cl_mat must have at least %d rows (one per group).', nG);
@@ -49,6 +71,7 @@ function plotDecodeByGroup(R, cl_mat, ttl, varargin)
     accMS  = accM(ord);
     accSES = accSE(ord);
     pGrpS  = pGrp(ord);
+    floGrpS= floGrp(ord);
     namesS = names(ord);
     clS    = cl_mat(ord,:);
     dotsS  = dots(ord);
@@ -85,17 +108,21 @@ function plotDecodeByGroup(R, cl_mat, ttl, varargin)
         end
     end
 
-    % --- chance line ---
-    hCh = plot([0.4 nG+1.6], [R.Chance R.Chance], 'k--', 'LineWidth', 1.2);
+    % --- floor: one dashed segment per bar (per-group floors can differ
+    % slightly under permutation, since each group's recall has its own null) ---
+    hCh = plot([0.6 1.4], [floOver floOver], 'k--', 'LineWidth', 1.2);
+    for i = 1:nG
+        plot([i+0.6 i+1.4], [floGrpS(i) floGrpS(i)], 'k--', 'LineWidth', 1.2);
+    end
 
     % y-limit from bars + dots + SE caps
     allv = [R.OverallMean + nz(R.OverallSE); accMS + nz(accSES); ...
-            yo; vertcat(dotsS{:}); 1];
+            yo; vertcat(dotsS{:}); floGrpS; floOver; 1];
     ymax = max(allv, [], 'omitnan');
     off  = 0.03 * ymax;
 
     % --- significance asterisks (study-mean > chance) above the SE cap ---
-    so = pStars(R.pOverall);
+    so = pStars(pOver);
     if ~isempty(so)
         top = max([R.OverallMean + nz(R.OverallSE); yo], [], 'omitnan');
         text(1, top + off, so, 'HorizontalAlignment','center', ...
@@ -115,7 +142,7 @@ function plotDecodeByGroup(R, cl_mat, ttl, varargin)
     % ylim([0, min(1.08, ymax + 0.10)]);
     ylabel(p.Results.yLabel);
     title(ttl, 'Interpreter','none');
-    legend(hCh, sprintf('chance (1/%d)', nG), ...
+    legend(hCh, floTxt, ...
            'Location','northoutside','Orientation','horizontal','Box','off');
     box off;
     hold off;

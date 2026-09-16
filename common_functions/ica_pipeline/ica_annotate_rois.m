@@ -14,13 +14,14 @@ function Tann = ica_annotate_rois(datamat_path, varargin)
 
 p = inputParser;
 addParameter(p,'atlas','canlab2024_coarse_fmriprep20_2mm'); addParameter(p,'cachedir',nps_path('outputs/ica_cache'));
+addParameter(p,'Coverage',95); addParameter(p,'MinFrac',0.5);
 addParameter(p,'nTop',6); addParameter(p,'contrast_cells',nps_path('data/contrast_cells.mat'));
 addParameter(p,'relcsv',nps_path('outputs/ica_reliability_roi.csv'));
 parse(p,varargin{:}); cfg = p.Results;
 ica_add_toolboxes();
 
-af = fullfile(cfg.cachedir,'atlas_coarse.mat');
-if exist(af,'file'), L=load(af,'atlas'); atlas=L.atlas; else, atlas=load_atlas(cfg.atlas); if ~exist(cfg.cachedir,'dir'),mkdir(cfg.cachedir);end; save(af,'atlas','-v7.3'); end
+atlas = nps_analysis_atlas('Coverage',cfg.Coverage,'MinFrac',cfg.MinFrac, ...
+    'AtlasName',cfg.atlas,'CacheDir',cfg.cachedir);
 labels = atlas.labels(:);                                 % nRegions x 1 cellstr
 
 M = load(datamat_path,'ica_maps','ica_A','tbl2'); maps=M.ica_maps; A=M.ica_A; T=M.tbl2;
@@ -54,7 +55,6 @@ end
 
 Tann = table((1:K)',energyPct,rel,rN,rS,rP,posStr,negStr, ...
     'VariableNames',{'IC','energyPct','reliability','rNPS','rSIIPS','rPain','top_pos_ROIs','top_neg_ROIs'});
-outc=nps_path('outputs/ica_roi_annotations.csv'); writetable(Tann,outc);
 
 fprintf('\n=================== ROI-ICA component annotations (K=%d) ===================\n',K);
 for k=1:K
@@ -63,5 +63,5 @@ for k=1:K
     fprintf('   (+) %s\n', posStr{k});
     fprintf('   (-) %s\n', negStr{k});
 end
-fprintf('\nwrote %s\n', outc);
+save_stats(Tann, 'outputs/ica_roi_annotations.csv');
 end

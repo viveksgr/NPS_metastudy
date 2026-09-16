@@ -14,7 +14,8 @@ function res = ica_ic_pain_vs_signature(datamat_path, varargin)
 % Name-value options:
 %   'drop'   ICs to exclude (default {'IC10'})
 %   'names'  per-IC labels indexed by IC number (default pathway names)
-%   'out'    figure path (default outputs/fig_ica_ic_pain_vs_signature.png)
+%   'out'    figure stem (default outputs/fig_ica_ic_pain_vs_signature); save_fig
+%            writes .png/.fig/.pdf, plus outputs/ica_ic_pain_vs_signature.csv
 %
 % Returns res with beta/se and the two correlation vectors.
 
@@ -62,8 +63,11 @@ xlim([0.3 K+0.8]);
 legend([bL bN bS],{'\beta pain (ICs-only)','r(NPS)','r(SIIPS)'},'Location','northeast','FontSize',10);
 title('IC pain prediction vs signature resemblance','FontSize',12,'FontWeight','bold');
 try, ax.Toolbar.Visible='off'; catch, end     % keep the interaction toolbar out of the export
-od=fileparts(cfg.out); if ~isempty(od)&&~exist(od,'dir'), mkdir(od); end
-exportgraphics(gcf,cfg.out,'Resolution',150); fprintf('wrote %s\n', cfg.out);
+save_fig(cfg.out);
+
+save_stats(table(string(icv(:)), string(lbl(:)), beta, se, rN, rS, ...
+    'VariableNames',{'Term','Label','PainBeta','PainSE','rNPS','rSIIPS'}), ...
+    'outputs/ica_ic_pain_vs_signature.csv');
 end
 
 function [b,se]=ols(X,y)

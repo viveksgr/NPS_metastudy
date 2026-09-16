@@ -14,7 +14,10 @@ function res = ica_valence_biplot(varargin)
 %   'datamat'  ICA datamat (ica_maps, ica_A, tbl2, cl_mat)  default data/datamat_ica/datamat.mat
 %   'contrast_map'  default 'data/contrast_map.mat'   (tiv_rs image + ts)
 %   'contrast_cells' default 'data/contrast_cells.mat' (contrastCells, per-ROI per-subject)
-%   'atlas_cache'   default 'outputs/ica_cache/atlas_coarse.mat'
+%   'Coverage'      voxel coverage cut-off for the ROI basis (default 95; 0 =
+%                   unrestricted). Must match what the ICs were built with --
+%                   the POS/NEG indices below are columns of that basis.
+%   'MinFrac'       ROI survival floor (default 0.5)
 %   'drop'    ICs to exclude (default {'IC10'})
 %   'names'   per-IC abbreviations indexed by IC number
 %   'icscale' scale factor for IC footprint points (default 'auto')
@@ -28,13 +31,15 @@ function res = ica_valence_biplot(varargin)
 %             polarities out of step with every other IC figure. run_ica passes
 %             false for that reason; prefer false unless you specifically want
 %             the behaviour-anchored version.
-%   'out'     figure path (default outputs/fig_ica_valence_biplot.png)
+%   'out'     figure stem (default outputs/fig_ica_valence_biplot); save_fig
+%             writes .png/.fig/.pdf, and the plotted coordinates go to
+%             outputs/ica_valence_biplot.csv (class centroids + IC footprints)
 
 p=inputParser;
 addParameter(p,'datamat',nps_path('data/datamat_ica/datamat.mat'));
 addParameter(p,'contrast_map',nps_path('data/contrast_map.mat'));
 addParameter(p,'contrast_cells',nps_path('data/contrast_cells.mat'));
-addParameter(p,'atlas_cache',nps_path('outputs/ica_cache/atlas_coarse.mat'));
+addParameter(p,'Coverage',95); addParameter(p,'MinFrac',0.5);
 addParameter(p,'drop',{'IC10'});
 addParameter(p,'names',{'pag-br','l-br','nps','thal','sup par','visual','pdmn','pon_br','vmpfc-amg'});
 addParameter(p,'icscale','auto');
@@ -47,7 +52,7 @@ ica_add_toolboxes();
 
 % ---- ROI valence from the mean contrast map ----
 CM=load(cfg.contrast_map); tiv=CM.tiv_rs; ts=double(CM.ts);
-L=load(cfg.atlas_cache,'atlas'); atlas=L.atlas;
+atlas = nps_analysis_atlas('Coverage',cfg.Coverage,'MinFrac',cfg.MinFrac);
 sgn=zeros(size(tiv.dat)); sgn(tiv.dat>=ts(1))=1; sgn(tiv.dat<=-ts(2))=-1;
 tsgn=tiv; tsgn.dat=sgn; rf=apply_parcellation(tsgn,atlas); v=sign(rf(:));
 POS=find(v>0); NEG=find(v<0);
@@ -57,7 +62,12 @@ D=load(cfg.datamat,'ica_maps','ica_A','tbl2','cl_mat'); Sall=D.ica_maps; A=D.ica
 K0=size(Sall,1); drop=cfg.drop; if ~iscell(drop)&&~isnumeric(drop), drop={drop}; end
 if isnumeric(drop), keepIC=setdiff(1:K0,drop(:)'); else, keepIC=setdiff(1:K0,cellfun(@(s)sscanf(s,'IC%d'),drop)); end
 S=Sall(keepIC,:); Ak=A(:,keepIC); nIC=numel(keepIC);
-CCd=load(cfg.contrast_cells,'contrastCells'); X=cat(1,CCd.contrastCells{:});   % nSubj x 518
+CCd=load(ica_roi_cells(cfg.contrast_cells,'Coverage',cfg.Coverage,'MinFrac',cfg.MinFrac), ...
+    'contrastCells'); X=cat(1,CCd.contrastCells{:});   % nSubj x nROI
+assert(size(X,2)==size(Sall,2) && numel(v)==size(Sall,2), ...
+    ['ica_valence_biplot: ROI basis mismatch -- maps %d, contrastCells %d, ' ...
+     'atlas %d. All three must come from the same coverage rule.'], ...
+    size(Sall,2), size(X,2), numel(v));
 [~,gi]=max(T{:,GRP},[],2);
 
 % ---- projections, oriented so POSITIVE = ANALGESIA ----
@@ -109,6 +119,26 @@ ylabel(ax,'negative-coding ROIs: suppression  \rightarrow analgesia');
 title(ax,sprintf('Valence biplot (positive = analgesia): interventions (95%% CI) & ICs   [%d pos / %d neg ROIs]',numel(POS),numel(NEG)),'FontSize',10,'FontWeight','bold');
 legend(hG,GRP,'Location','eastoutside','Interpreter','none','FontSize',9); axis(ax,'equal');
 try, ax.Toolbar.Visible='off'; catch, end
-od=fileparts(cfg.out); if ~isempty(od)&&~exist(od,'dir'), mkdir(od); end
-exportgraphics(gcf,cfg.out,'Resolution',150); fprintf('IC scale=%.1f; wrote %s\n', f, cfg.out);
+save_fig(cfg.out);
+fprintf('IC scale=%.1f (%d pos / %d neg ROIs)\n', f, numel(POS), numel(NEG));
+
+% Every point in the figure, in one table: the 8 class centroids with their
+% SEs (the ellipse is the 95%% CI of the mean, so SE is what reproduces it) and
+% the per-SD IC footprints, unscaled and as drawn.
+nSub = arrayfun(@(g) sum(gi==g), (1:nG)');
+seXY = cell2mat(cellfun(@(C) sqrt(diag(C))', cov_n, 'UniformOutput',false));
+icid = keepIC(:);
+icl  = arrayfun(@(id) tern(id<=numel(cfg.names)&&~isempty(cfg.names{id}), ...
+    @()cfg.names{id}, @()sprintf('IC%d',id)), icid, 'UniformOutput',false);
+save_stats(table( ...
+    [repmat("class",nG,1); repmat("IC",nIC,1)], ...
+    [string(GRP(:)); string(icl(:))], ...
+    [nSub; nan(nIC,1)], ...
+    [mu(:,1); ICx], [mu(:,2); ICy], ...
+    [seXY(:,1); nan(nIC,1)], [seXY(:,2); nan(nIC,1)], ...
+    [mu(:,1); ICX], [mu(:,2); ICY], ...
+    'VariableNames',{'Kind','Label','nSubj','x_pos','y_neg','se_x','se_y','x_plotted','y_plotted'}), ...
+    'outputs/ica_valence_biplot.csv');
 end
+
+function y=tern(c,f,g), if c, y=f(); else, y=g(); end, end

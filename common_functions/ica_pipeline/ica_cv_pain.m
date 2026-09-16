@@ -24,7 +24,8 @@ function res = ica_cv_pain(datamat_path, varargin)
 %   'nrep'   CV repeats with reshuffled folds (default 20)
 %   'seed'   base RNG seed (default 1)
 %   'scheme' 'random' k-fold (default). 'loso' handled by ica_cv_pain_loso.
-%   'out'    bar-chart path (default outputs/fig_ica_cv_pain.png)
+%   'out'    bar-chart stem (default outputs/fig_ica_cv_pain); save_fig writes
+%            .png/.fig/.pdf, and the per-repeat R^2 goes to outputs/ica_cv_pain.csv
 %
 % Returns res with fields: R2 (nrep x 4), models, mean/sd, and the config.
 
@@ -61,6 +62,14 @@ fprintf('  incremental vs baseline:  +ICs %+.4f | +cen %+.4f | +cpl %+.4f\n', ..
     res.mean(2)-res.mean(1), res.mean(3)-res.mean(1), res.mean(4)-res.mean(1));
 
 cv_barplot(res, cfg.out);
+
+% Per-repeat R^2, not just the mean: the spread across repeats is what says
+% whether an increment is real, and the figure only shows it as an error bar.
+[rep,mdl] = ndgrid(1:cfg.nrep, 1:4);
+save_stats(table(rep(:), string(models(mdl(:)))', R2(:), ...
+    R2(:)-repmat(R2(:,1),4,1), ...
+    'VariableNames',{'rep','model','R2','R2_vs_baseline'}), ...
+    'outputs/ica_cv_pain.csv');
 end
 
 % ------------------------------------------------------------------------
@@ -118,8 +127,7 @@ set(gca,'XTickLabel',res.models,'FontSize',10); ylabel('out-of-sample R^2 (%)');
 title(sprintf('CV pain prediction (%d-fold x %d reps, within-study)',res.cfg.nfold,res.cfg.nrep),'FontSize',11);
 yline(m(1),'--','baseline','Color',[.4 .4 .4]);
 for i=1:4, text(i,m(i)+e(i)+0.05,sprintf('%.2f',m(i)),'HorizontalAlignment','center','FontSize',9); end
-od=fileparts(out); if ~isempty(od)&&~exist(od,'dir'), mkdir(od); end
-exportgraphics(gcf,out,'Resolution',150); fprintf('wrote %s\n', out);
+save_fig(out);
 end
 
 % ------------------------------------------------------------------------

@@ -21,13 +21,21 @@ function ica_montages(datamat_path, basis, varargin)
 %   'zthr'           display threshold on |z| of the map (default 3 voxel / 2 roi)
 %   'contrast_cells' path (voxel template source; default 'data/contrast_cells.mat')
 %   'atlas'          atlas name (roi; default 'canlab2024_coarse_fmriprep20_2mm')
+%   'Coverage'       voxel coverage cut-off for the ROI basis (default 95; 0 =
+%                    unrestricted). Must match what the maps were built with.
+%   'MinFrac'        ROI survival floor (default 0.5)
 %   'cachedir'       template/atlas cache dir (default 'outputs/ica_cache')
 %   'outprefix'      output path prefix (default outputs/fig_ica_<vox|roi>_montages)
+%
+% Each sheet is written as .png (the composite, pixel-exact via imwrite) plus
+% .fig and .pdf via save_fig. The PDF embeds the composite as an image -- these
+% are rendered brain slices, so there is no vector content to preserve.
 
 p = inputParser;
 addParameter(p,'comps',[]); addParameter(p,'perImage',5); addParameter(p,'zthr',[]);
 addParameter(p,'contrast_cells',nps_path('data/contrast_cells.mat'));
 addParameter(p,'atlas','canlab2024_coarse_fmriprep20_2mm');
+addParameter(p,'Coverage',95); addParameter(p,'MinFrac',0.5);
 addParameter(p,'cachedir',nps_path('outputs/ica_cache')); addParameter(p,'outprefix','');
 parse(p,varargin{:}); cfg = p.Results;
 ica_add_toolboxes(); isvox = strcmpi(basis,'voxel');
@@ -44,10 +52,12 @@ if isvox
     else, Sd=load(cfg.contrast_cells,'data_cell2'); template=get_wh_image(Sd.data_cell2{1},1); clear Sd; save(tf,'template'); end
     tmpl = image_vector('image_names','fmriprep20_template.nii');
 else
-    af = fullfile(cfg.cachedir,'atlas_coarse.mat');
-    if exist(af,'file'), L=load(af,'atlas'); atlas=L.atlas;
-    else, atlas=load_atlas(cfg.atlas); save(af,'atlas','-v7.3'); end
-    assert(size(maps,2)==atlas.num_regions,'ROI count %d != atlas %d',size(maps,2),atlas.num_regions);
+    atlas = nps_analysis_atlas('Coverage',cfg.Coverage,'MinFrac',cfg.MinFrac, ...
+        'AtlasName',cfg.atlas,'CacheDir',cfg.cachedir);
+    assert(size(maps,2)==atlas.num_regions, ...
+        ['ROI count %d != atlas %d -- the maps and this atlas were built under ' ...
+         'different coverage rules (see nps_analysis_atlas).'], ...
+        size(maps,2), atlas.num_regions);
 end
 if isempty(cfg.outprefix)
     if isvox, cfg.outprefix=nps_path('outputs/fig_ica_vox_montages'); else, cfg.outprefix=nps_path('outputs/fig_ica_roi_montages'); end
@@ -78,8 +88,16 @@ for s = 1:numel(sets)
         if w<W, pl=floor((W-w)/2); im=[uint8(255*ones(size(im,1),pl,3)) im uint8(255*ones(size(im,1),W-w-pl,3))]; end
         rows{end+1}=im; rows{end+1}=sep; %#ok<AGROW>
     end
-    outp = sprintf('%s_IC%d-%d.png', cfg.outprefix, cs(1), cs(end));
-    imwrite(vertcat(rows{:}), outp); fprintf('wrote %s\n', outp);
+    sheet = vertcat(rows{:});
+    stem = sprintf('%s_IC%d-%d', cfg.outprefix, cs(1), cs(end));
+    imwrite(sheet, [stem '.png']); fprintf('wrote %s.png\n', stem);
+    % .fig and .pdf alongside it. The PNG above is the pixel-exact composite, so
+    % it is NOT re-exported here -- going through a figure would resample it.
+    fs = figure('Visible','off','Color','w','Units','pixels', ...
+        'Position',[10 10 min(1600,size(sheet,2)) min(1600,size(sheet,1))]);
+    axes('Position',[0 0 1 1]); image(sheet); axis image off;
+    save_fig(stem, 'Formats',{'fig','pdf'}, 'Vector',false, 'Resolution',150, 'Figure',fs);
+    close(fs);
     cellfun(@delete, pngs);
 end
 end

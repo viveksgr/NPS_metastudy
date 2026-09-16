@@ -19,7 +19,9 @@ function res = ica_ic_pain_betas(datamat_path, varargin)
 %   'orthogonalize' if true, residualize the ICs on NPS/SIIPS before the with-
 %                   model (assign signature-shared variance to the signatures);
 %                   default false (plain OLS partial betas)
-%   'out'           figure path (default outputs/fig_ica_ic_pain_betas.png)
+%   'out'           figure stem (default outputs/fig_ica_ic_pain_betas);
+%                   save_fig writes .png/.fig/.pdf, and the betas go to
+%                   outputs/ica_ic_pain_betas.csv
 %
 % Returns res with the betas/SEs for both models.
 
@@ -70,8 +72,19 @@ legend(hb,{'ICs only','+ NPS/SIIPS'},'Location','northwest','FontSize',10);
 ttl='IC beta weights for pain: with vs without NPS/SIIPS';
 if cfg.orthogonalize, ttl=[ttl '  (ICs orthogonalized to signatures)']; end
 title(ttl,'FontSize',12,'FontWeight','bold');
-od=fileparts(cfg.out); if ~isempty(od)&&~exist(od,'dir'), mkdir(od); end
-exportgraphics(gcf,cfg.out,'Resolution',150); fprintf('wrote %s\n', cfg.out);
+save_fig(cfg.out);
+
+% Both models' coefficients in one long table; NPS/SIIPS are rows of the
+% with-signatures model so the shrinkage comparison is reproducible from the CSV.
+term  = [string(icv(:)); "NPS"; "SIIPS"];
+label = [string(lbl(:)); "NPS"; "SIIPS"];
+save_stats(table( ...
+    [term; term], [label; label], ...
+    [repmat("ICs only",K+2,1); repmat("+ NPS/SIIPS",K+2,1)], ...
+    [bw; NaN; NaN; bfIC; bN; bS], ...
+    [sew; NaN; NaN; sefIC; seN; seS], ...
+    'VariableNames',{'Term','Label','Model','Beta','SE'}), ...
+    'outputs/ica_ic_pain_betas.csv');
 end
 
 function [b,se] = ols(X,y)

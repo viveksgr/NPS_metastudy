@@ -11,12 +11,17 @@ function res = ica_reliability_bar(datamat_path, basis, varargin)
 %
 %   ica_reliability_bar('data/datamat_ica/datamat.mat','roi')
 %
-% Options: 'nRep'(15), 'seed'(7), 'names', 'contrast_cells', 'out'.
+% Writes the figure (png/fig/pdf via save_fig) and
+% outputs/ica_reliability_bar_<basis>.csv.
+%
+% Options: 'nRep'(15), 'seed'(7), 'names', 'contrast_cells', 'out',
+% 'Coverage'(95; 0 = unrestricted), 'MinFrac'(0.5).
 
 p = inputParser;
 addParameter(p,'nRep',15); addParameter(p,'seed',7);
 addParameter(p,'names',{'pag-br','l-br','nps','thal','sup par','visual','pdmn','pon_br','vmpfc-amg'});
 addParameter(p,'contrast_cells',nps_path('data/contrast_cells.mat'));
+addParameter(p,'Coverage',95); addParameter(p,'MinFrac',0.5);
 addParameter(p,'out',nps_path('outputs/fig_ica_reliability_bar.png'));
 parse(p,varargin{:}); cfg = p.Results;
 ica_add_toolboxes(); rng(cfg.seed); isvox = strcmpi(basis,'voxel');
@@ -24,10 +29,11 @@ ica_add_toolboxes(); rng(cfg.seed); isvox = strcmpi(basis,'voxel');
 M = load(datamat_path,'ica_maps'); ref = M.ica_maps; K = size(ref,1);
 if isvox
     S=load(cfg.contrast_cells,'data_cell2','StudyID'); SID=S.StudyID; d2=S.data_cell2;
-    ni=cellfun(@(o)size(o.dat,2),d2(:)); nvox=size(d2{1}.dat,1); N=sum(ni);
+    ni=cellfun(@(o)size(o.dat,2),d2(:)); nvox=size(d2{1}.dat,1); N=sum(ni); vi=d2{1}.volInfo;
     X=zeros(N,nvox); c=0; for i=1:numel(d2), k=ni(i); X(c+1:c+k,:)=d2{i}.dat'; c=c+k; end; clear d2
+    if cfg.Coverage>0, X = X(:, nps_coverage_mask(vi,'Coverage',cfg.Coverage)); end
 else
-    S=load(cfg.contrast_cells,'contrastCells','StudyID'); SID=S.StudyID; CC=S.contrastCells;
+    S=load(ica_roi_cells(cfg.contrast_cells,'Coverage',cfg.Coverage,'MinFrac',cfg.MinFrac),'contrastCells','StudyID'); SID=S.StudyID; CC=S.contrastCells;
     ni=cellfun(@(x)size(x,1),CC(:)); N=sum(ni); X=cat(1,CC{:});
 end
 sid=repelem(SID(:),ni); studies=unique(sid); nS=numel(studies);
@@ -60,8 +66,11 @@ ylabel(ax,'split-half reliability  (|spatial corr|)'); ylim(ax,[0 1]); xlim(ax,[
 legend(hb,{'within-study','between-study'},'Location','southwest','FontSize',10);
 title(ax,sprintf('IC reliability: within- vs between-study split-half (%s, %d reps)',basis,cfg.nRep),'FontSize',12,'FontWeight','bold');
 try, ax.Toolbar.Visible='off'; catch, end
-od=fileparts(cfg.out); if ~isempty(od)&&~exist(od,'dir'), mkdir(od); end
-exportgraphics(gcf,cfg.out,'Resolution',150); fprintf('wrote %s\n', cfg.out);
+save_fig(cfg.out);
+
+save_stats(table((1:K)', string(lbl(:)), within, sew, between, seb, ...
+    'VariableNames',{'IC','Label','within','sd_within','between','sd_between'}), ...
+    sprintf('outputs/ica_reliability_bar_%s.csv', basis));
 end
 
 % ================= helpers =================

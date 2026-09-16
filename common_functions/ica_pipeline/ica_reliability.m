@@ -14,12 +14,14 @@ function Trel = ica_reliability(datamat_path, basis, varargin)
 % ~1.0 = the component reappears almost identically in independent subsamples;
 % low = it doesn't replicate (a candidate to drop from downstream analyses).
 %
-% Writes outputs/ica_reliability_<basis>.csv and returns the table.
+% Writes outputs/ica_reliability_<basis>.csv (via save_stats) and returns the table.
 %
-% Options: 'contrast_cells'(default 'data/contrast_cells.mat'), 'nRep'(20), 'seed'(7).
+% Options: 'contrast_cells'(default 'data/contrast_cells.mat'), 'nRep'(20),
+% 'seed'(7), 'Coverage'(95; 0 = unrestricted), 'MinFrac'(0.5).
 
 p = inputParser;
 addParameter(p,'contrast_cells',nps_path('data/contrast_cells.mat')); addParameter(p,'nRep',20); addParameter(p,'seed',7);
+addParameter(p,'Coverage',95); addParameter(p,'MinFrac',0.5);
 parse(p,varargin{:}); cfg = p.Results;
 ica_add_toolboxes(); rng(cfg.seed); isvox = strcmpi(basis,'voxel');
 
@@ -29,10 +31,11 @@ energyPct = 100*((vecnorm(A,2,1)').*vecnorm(ref,2,2)); energyPct = energyPct/sum
 % ---- features X + per-row study ----
 if isvox
     S=load(cfg.contrast_cells,'data_cell2','StudyID'); SID=S.StudyID; d2=S.data_cell2; clear S
-    ni=cellfun(@(o) size(o.dat,2),d2(:)); nvox=size(d2{1}.dat,1); N=sum(ni);
+    ni=cellfun(@(o) size(o.dat,2),d2(:)); nvox=size(d2{1}.dat,1); N=sum(ni); vi=d2{1}.volInfo;
     X=zeros(N,nvox); c=0; for i=1:numel(d2), k=ni(i); X(c+1:c+k,:)=d2{i}.dat'; c=c+k; end; clear d2
+    if cfg.Coverage>0, X = X(:, nps_coverage_mask(vi,'Coverage',cfg.Coverage)); end
 else
-    S=load(cfg.contrast_cells,'contrastCells','StudyID'); SID=S.StudyID; CC=S.contrastCells;
+    S=load(ica_roi_cells(cfg.contrast_cells,'Coverage',cfg.Coverage,'MinFrac',cfg.MinFrac),'contrastCells','StudyID'); SID=S.StudyID; CC=S.contrastCells;
     ni=cellfun(@(x) size(x,1),CC(:)); N=sum(ni); X=cat(1,CC{:});
 end
 sid=repelem(SID(:),ni); studies=unique(sid);
@@ -52,11 +55,10 @@ end
 reliability = mean(V,1,'omitnan')';
 
 Trel = table((1:K)', energyPct, reliability, 'VariableNames',{'IC','energyPct','reliability'});
-outc = nps_path(sprintf('outputs/ica_reliability_%s.csv',basis)); writetable(Trel, outc);
 fprintf('\n== ICA per-IC energy & reliability (%s) ==\n', basis);
 fprintf('%3s %9s %12s\n','IC','energy%','reliability');
 for k=1:K, fprintf('IC%-2d %8.1f %12.2f\n', k, energyPct(k), reliability(k)); end
-fprintf('wrote %s\n', outc);
+save_stats(Trel, sprintf('outputs/ica_reliability_%s.csv',basis));
 end
 
 % ================= helpers =================

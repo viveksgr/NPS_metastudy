@@ -1,4 +1,4 @@
-function ica_coupling_graph(datamat_path, varargin)
+function res = ica_coupling_graph(datamat_path, varargin)
 % ICA_COUPLING_GRAPH  Force-directed graph of IC-IC loading coupling, with a
 % per-intervention mini-graph showing how the coupling reshapes by group.
 %
@@ -26,7 +26,12 @@ function ica_coupling_graph(datamat_path, varargin)
 %                 Backbone: significant edges with |value|>=thr. Minis: edges with
 %                 |Dev|>=thr, drawn solid if significant, dashed if not.
 %   'seed'        RNG seed (default 7)
-%   'out'         figure path (default outputs/fig_ica_coupling_graph.png)
+%   'out'         figure stem (default outputs/fig_ica_coupling_graph); save_fig
+%                 writes .png/.fig/.pdf. Every edge tested -- backbone and per-
+%                 arm deviation -- is written with its r, p and significance to
+%                 outputs/ica_coupling_backbone.csv and
+%                 outputs/ica_coupling_by_class.csv, so nothing the permutation
+%                 test computed is left only in the picture.
 %   'drop'        ICs to exclude, e.g. {'IC10'} or [10] (default none)
 %   'names'       per-IC labels indexed by IC number
 %   'signatures'  add NPS & SIIPS as square nodes (default false)
@@ -72,10 +77,10 @@ for g=1:8, m=gi==g; Pres(:,g)=mean(ICx(m,:),1)'; end
 pmax = max(abs(Pres(:))) + eps;
 
 % ---- significance tests --------------------------------------------------
-sigB = backbone_sig(ICcX, sid, cfg.nperm, cfg.fdr, cfg.correct);       % KlayxKlay logical
+[sigB, pB] = backbone_sig(ICcX, sid, cfg.nperm, cfg.fdr, cfg.correct); % KlayxKlay logical + p
 Cg_all = zeros(Klay,Klay,8); for g=1:8, Cg_all(:,:,g)=corr(ICcX(gi==g,:)); end
 Cbar = mean(Cg_all,3);
-[sigDev, Dev] = mini_sig(ICcX, gi, Cbar, cfg.nperm, cfg.fdr, cfg.correct);% per-group logical + deviations
+[sigDev, Dev, pDev] = mini_sig(ICcX, gi, Cbar, cfg.nperm, cfg.fdr, cfg.correct);% per-group logical + deviations + p
 fprintf('backbone edges shown (sig & |r|>=%.2f): %d/%d\n', cfg.thr, nnz(triu(sigB & abs(Colay)>=cfg.thr,1)), Klay*(Klay-1)/2);
 
 % ---- layout: positions from ALL significant coupling edges (independent of the
@@ -113,11 +118,34 @@ for g=1:8
     drawEdgesSigDash(XY,Dev(:,:,g),sigDev(:,:,g),cfg.thr); drawNodes(XY,Pres(:,g),cmap,scp,Klay,[],sqmask);
     title(sprintf('%s (n=%d)',GRP{g},sum(m)),'Interpreter','none','FontSize',10); axis equal off;
 end
-exportgraphics(gcf, cfg.out, 'Resolution',150); fprintf('wrote %s\n', cfg.out);
+save_fig(cfg.out);
+
+% ---- stats out ---------------------------------------------------------
+% One row per node pair for the backbone, one per (pair x class) for the minis.
+% `shown` is exactly the display rule the figure uses, so the CSV also records
+% which of the significant edges actually made it into the picture.
+iu = find(triu(true(Klay),1)); [ei,ej] = ind2sub([Klay Klay], iu);
+lblS = string(lbl(:));
+res.labels = lbl; res.coupling = Colay; res.p_backbone = pB; res.sig_backbone = sigB;
+res.dev = Dev; res.p_dev = pDev; res.sig_dev = sigDev; res.classes = GRP;
+save_stats(table(lblS(ei), lblS(ej), Colay(iu), pB(iu), sigB(iu), ...
+    sigB(iu) & abs(Colay(iu))>=cfg.thr, ...
+    'VariableNames',{'NodeA','NodeB','r','p','sig','shown'}), ...
+    'outputs/ica_coupling_backbone.csv');
+
+rows = cell(8,1);
+for g=1:8
+    Dg = Dev(:,:,g); Sg = sigDev(:,:,g); Pg = pDev(:,:,g); Cg = Cg_all(:,:,g);
+    rows{g} = table(repmat(string(GRP{g}),numel(iu),1), repmat(sum(gi==g),numel(iu),1), ...
+        lblS(ei), lblS(ej), Cg(iu), Cbar(iu), Dg(iu), Pg(iu), Sg(iu), ...
+        abs(Dg(iu))>=cfg.thr, ...
+        'VariableNames',{'Class','nSubj','NodeA','NodeB','r','r_meanArm','deviation','p','sig','shown'});
+end
+save_stats(vertcat(rows{:}), 'outputs/ica_coupling_by_class.csv');
 end
 
 % ===================== significance =====================
-function sig = backbone_sig(X, sid, nperm, q, correct)
+function [sig, pval] = backbone_sig(X, sid, nperm, q, correct)
 % null: shuffle each column within study (destroys within-study coupling)
     K=size(X,2); obs=abs(corr(X)); studies=unique(sid);
     idx=arrayfun(@(s) find(sid==s), studies, 'UniformOutput',false);
@@ -131,7 +159,7 @@ function sig = backbone_sig(X, sid, nperm, q, correct)
     sig=sig_mask(pval,q,correct);
 end
 
-function [sig, Dev] = mini_sig(X, gi, Cbar, nperm, q, correct)
+function [sig, Dev, pval] = mini_sig(X, gi, Cbar, nperm, q, correct)
 % null: shuffle subject class labels; stat = group coupling - mean coupling
     K=size(X,2); N=size(X,1); nG=8;
     Dev=zeros(K,K,nG); for g=1:nG, Dev(:,:,g)=corr(X(gi==g,:))-Cbar; end
@@ -142,8 +170,8 @@ function [sig, Dev] = mini_sig(X, gi, Cbar, nperm, q, correct)
         Cbp=mean(Cgp,3);
         for g=1:nG, cnt(:,:,g)=cnt(:,:,g)+(abs(Cgp(:,:,g)-Cbp)>=abs(Dev(:,:,g))); end
     end
-    sig=false(K,K,nG);
-    for g=1:nG, sig(:,:,g)=sig_mask((1+cnt(:,:,g))/(nperm+1), q, correct); end
+    pval=(1+cnt)/(nperm+1); sig=false(K,K,nG);
+    for g=1:nG, sig(:,:,g)=sig_mask(pval(:,:,g), q, correct); end
 end
 
 function m = sig_mask(pval, q, correct)
