@@ -30,6 +30,13 @@ function plotDecodeByGroup(R, cl_mat, ttl, varargin)
     addParameter(p, 'sortBars', false, @(x) islogical(x) && isscalar(x));
     addParameter(p, 'yLabel', 'Decoding accuracy', @(x) ischar(x)||isstring(x));
     addParameter(p, 'dotAlpha', 0.5, @(x) isnumeric(x)&&isscalar(x));
+    % 'p95' (default) draws each bar's null 95th PERCENTILE -- the height it
+    % actually has to clear for p<.05 -- plus a faint line at the null mean.
+    % 'mean' restores the old behaviour of drawing only the mean, which is a
+    % descriptive floor and NOT a decision threshold: a bar can sit far above
+    % the null mean and still be non-significant if that null is wide
+    % (Remifentanil: bar 0.182, null mean 0.110, but null p95 0.212, p=.11).
+    addParameter(p, 'FloorStat', 'p95', @(x) any(strcmpi(x,{'p95','mean'})));
     parse(p, varargin{:});
     sortBars = p.Results.sortBars;
 
@@ -49,14 +56,30 @@ function plotDecodeByGroup(R, cl_mat, ttl, varargin)
         % fallback for structs saved before it existed.
         if isfield(R,'pGrpUsed'), pGrp = R.pGrpUsed(:); else, pGrp = R.pGrpPerm(:); end
         if isfield(R,'pOverallUsed'), pOver = R.pOverallUsed; else, pOver = R.pOverallPerm; end
-        floGrp  = R.PermFloorGrp(:);
-        floOver = R.PermFloor;
-        floTxt  = sprintf('permutation floor (%s-level labels)', R.PermScheme);
+        meanGrp  = R.PermFloorGrp(:);
+        meanOver = R.PermFloor;
+        % the threshold, when the raw null draws were kept. The two decoders
+        % name them differently -- run_decode_study: PermGrp/PermOverall;
+        % run_decode_pairwise: PermNullGrp/PermNullOverall -- and this used to
+        % check only the first, so the PAIRWISE figure silently fell back to
+        % the null MEAN while the 8-way figure drew the 95th percentile: the
+        % same dashed line meant two different things in two figures.
+        [nullG, nullO] = perm_draws(R);
+        useP95 = strcmpi(p.Results.FloorStat,'p95') && ~isempty(nullG);
+        if useP95
+            floGrp  = prctile(nullG, 95, 1)';
+            floOver = prctile(nullO, 95);
+            floTxt  = sprintf('null 95th pct (%s-level) = the p<.05 threshold', R.PermScheme);
+        else
+            floGrp  = meanGrp; floOver = meanOver;
+            floTxt  = sprintf('permutation floor, null MEAN (%s-level)', R.PermScheme);
+        end
     else
         pGrp    = R.pGrp(:);
         pOver   = R.pOverall;
         floGrp  = repmat(R.Chance, nG, 1);
         floOver = R.Chance;
+        meanGrp = floGrp; meanOver = floOver; useP95 = false;
         floTxt  = sprintf('chance (1/%d)', nG);
     end
 
@@ -70,6 +93,7 @@ function plotDecodeByGroup(R, cl_mat, ttl, varargin)
     end
     accMS  = accM(ord);
     accSES = accSE(ord);
+    meanGrpS = meanGrp(ord);
     pGrpS  = pGrp(ord);
     floGrpS= floGrp(ord);
     namesS = names(ord);
@@ -111,8 +135,17 @@ function plotDecodeByGroup(R, cl_mat, ttl, varargin)
     % --- floor: one dashed segment per bar (per-group floors can differ
     % slightly under permutation, since each group's recall has its own null) ---
     hCh = plot([0.6 1.4], [floOver floOver], 'k--', 'LineWidth', 1.2);
+    hMu = gobjects(0);
+    if useP95
+        hMu = plot([0.6 1.4],[meanOver meanOver],':','Color',[0.55 0.55 0.55], ...
+            'LineWidth',1.1);
+    end
     for i = 1:nG
         plot([i+0.6 i+1.4], [floGrpS(i) floGrpS(i)], 'k--', 'LineWidth', 1.2);
+        if useP95
+            plot([i+0.6 i+1.4],[meanGrpS(i) meanGrpS(i)],':', ...
+                'Color',[0.55 0.55 0.55],'LineWidth',1.1);
+        end
     end
 
     % y-limit from bars + dots + SE caps
@@ -142,10 +175,25 @@ function plotDecodeByGroup(R, cl_mat, ttl, varargin)
     % ylim([0, min(1.08, ymax + 0.10)]);
     ylabel(p.Results.yLabel);
     title(ttl, 'Interpreter','none');
-    legend(hCh, floTxt, ...
-           'Location','northoutside','Orientation','horizontal','Box','off');
+    if useP95
+        legend([hCh hMu],{floTxt,'null mean (descriptive floor)'}, ...
+            'Location','northoutside','Orientation','horizontal','Box','off','FontSize',8);
+    else
+        legend(hCh, floTxt, ...
+            'Location','northoutside','Orientation','horizontal','Box','off');
+    end
     box off;
     hold off;
+end
+
+function [nullG, nullO] = perm_draws(R)
+% Raw permutation draws under either decoder's field names; [] if not kept.
+    nullG = []; nullO = [];
+    if isfield(R,'PermGrp') && ~isempty(R.PermGrp)
+        nullG = R.PermGrp;      nullO = R.PermOverall;         % run_decode_study
+    elseif isfield(R,'PermNullGrp') && ~isempty(R.PermNullGrp)
+        nullG = R.PermNullGrp;  nullO = R.PermNullOverall;     % run_decode_pairwise
+    end
 end
 
 function y = nz(x), y = x; y(isnan(y)) = 0; end

@@ -113,6 +113,7 @@ mean(nps)/std(nps,0)
 
 %% Compile single trials
 addpath('\\dartfs-hpc.dartmouth.edu\rc\lab\C\CANlab\labdata\projects\canlab_single_trials_for_git_repo')
+data = load_image_set('ie');
 
 % Paingen
 N_heat = image_obj.metadata_table.heat;
@@ -136,7 +137,7 @@ N_sub = image_obj.metadata_table.subject_id;
 N_rat = image_obj.metadata_table.rating;
 
 % Scebl/ie
-name_c = 'reg_persp';
+name_c = 'ie';
 image_obj = data;
 cue = image_obj.metadata_table.reg;
 N_plac = 1-((image_obj.metadata_table.cue)+1/2); % 1 (-1) = low, 0 (1) = high

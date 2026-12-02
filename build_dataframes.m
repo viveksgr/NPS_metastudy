@@ -16,7 +16,8 @@
 %   data/contrast_cells_roi_cov95_f50.mat  contrastCells alone (~6 MB), over the
 %                             coverage-restricted ROI basis; the cache run_ica reads.
 %                             Name carries the coverage rule (ica_roi_cells_path).
-%   data/datamat_base.mat     tbl2 (subject-level base table, 13 cols), cl_mat
+%   data/datamat_base.mat     tbl2 (subject-level base table, 13 cols; step 7
+%                             appends CPos/CNeg), cl_mat
 %   data/contrast_axes.mat    tmap_iv/ts from the voxelwise GLM plus the pos/neg
 %                             ROI masks the CPos/CNeg models use
 %   outputs/lmm_coefficients.csv   every LMM coefficient, tagged by model
@@ -476,6 +477,33 @@ if DO_PARC
     studysem_reg_  = vertcat(ss{:});
     studymean_corr = corrcoef(studymean_reg_(:,idx));
 
+    % --- CPos/CNeg subject-level ROI axes, on the FULL table -------
+    % Averages of each subject's contrast over the pos-coding and the
+    % neg-coding ROIs. These used to be built ad hoc inside step 10 on the
+    % behaviour-only subset and then thrown away; they are attached to tbl2
+    % here instead, so datamat_base.mat carries them and ica_build_datamat
+    % inherits them into data/datamat_ica/datamat.mat (and thence into
+    % data/datamat.mat), where the decoding analyses can use them as features.
+    % All rows, not the behaviour subset -- the imaging-only arm is still a
+    % valid decoding row. CNeg is negated so that, like CPos, larger = more
+    % analgesia.
+    assert(exist(BASE_MAT,'file')==2, ...
+        ['build_dataframes: %s does not exist, so CPos/CNeg have nowhere to ' ...
+         'go. Run step 5 (DO_TABLE) at least once first.'], BASE_MAT);
+    if ~exist('tbl2','var')
+        Btmp = load(BASE_MAT,'tbl2'); tbl2 = Btmp.tbl2; clear Btmp
+    end
+    CMainAll = vertcat(contrastCells{:});
+    assert(size(CMainAll,1)==height(tbl2), ...
+        ['build_dataframes: contrastCells give %d subject rows but tbl2 has ' ...
+         '%d -- the ROI cells and the table are out of sync.'], ...
+        size(CMainAll,1), height(tbl2));
+    tbl2.CPos = ( mean(CMainAll(:,idx_pos),2));
+    tbl2.CNeg = (-mean(CMainAll(:,idx_neg),2));
+    clear CMainAll
+    save(BASE_MAT,'tbl2','-append');
+    fprintf('attached CPos/CNeg to tbl2 and re-saved %s\n', BASE_MAT);
+
     save(AXES_MAT,'tmap_iv','pmap_iv','ts','df','roi_means','idx_pos','idx_neg', ...
         'idx','studymean_reg_','studysem_reg_','studymean_corr','ATLAS','atlas_info');
     fprintf('wrote %s\n', AXES_MAT);
@@ -554,7 +582,7 @@ if DO_DESCR
         cohensD_neg.SE =  median(studysem_reg_(:,idx_neg),2);
 
         plotCohensD_bivariate_byGroup(cohensD_pos, cohensD_neg, cfg.Group_labels, ...
-            'Colors', cfg.cl_mat, 'XLabel','Pos Axis','YLabel','Neg Axis');
+            'Colors', cfg.cl_mat, 'XLabel','Pos Axis','YLabel','Neg Axis','Xlim',[-0.4 0.65],'Ylim',[-0.4 0.65],'ErrorBarAlpha',0.3);
         save_fig(nps_path('outputs/fig_build_pos_vs_neg.png'));
 
         classify_activation_pattern_v2(cohensD_pos.d, cohensD_pos.SE, ...
@@ -684,23 +712,14 @@ if DO_LMM
 
     % --- pos/neg ROI axes -----------------------------------------
     if DO_PARC
-        CMain = vertcat(contrastCells{:});
-        % contrastCells covers all 43 arms, T only the ones with ratings, so the
-        % ROI rows must be put through the same mask before they can be columns
-        % of T. Checked against the FULL table first, since that is the real
-        % alignment invariant.
-        assert(size(CMain,1)==height(tbl2), ...
-            ['build_dataframes: contrastCells give %d subject rows but tbl2 has ' ...
-             '%d -- the ROI cells and the table are out of sync.'], ...
-            size(CMain,1), height(tbl2));
-        CMain = CMain(has_behavior(tbl2), :);
-        assert(size(CMain,1)==height(T), ...
-            'build_dataframes: %d ROI rows after masking, T has %d', ...
-            size(CMain,1), height(T));
-        % CNeg negated so that, like CPos, larger = more analgesia
-        T.CPos = ( mean(CMain(:,idx_pos),2));
-        T.CNeg = (-mean(CMain(:,idx_neg),2));
-        clear CMain
+        % CPos/CNeg are attached to tbl2 in step 7 (on all rows) and T is
+        % has_behavior(tbl2), so T already carries them -- nothing to
+        % recompute here, and no second chance to get the row alignment wrong.
+        assert(all(ismember({'CPos','CNeg'}, T.Properties.VariableNames)), ...
+            ['build_dataframes: T has no CPos/CNeg. Step 7 attaches them to ' ...
+             'tbl2, so either DO_PARC is on without step 7 having run in this ' ...
+             'session, or tbl2 came from a datamat_base.mat written before ' ...
+             'this change. Re-run step 7.']);
 
         R = fit_group_lmm(T,'CNeg','Display',true);
         plot_group_lmm(R, cfg.cl_mat, 'main', 'Title','Neg ROI axis by class');

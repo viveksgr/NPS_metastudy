@@ -46,7 +46,7 @@ function cfg = nps_study_config(varargin)
 %   (Bingel_2011_placebo) to study 4 -- the remifentanil crossovers. Do not try
 %   to regenerate it from Idx; the running index gives 39 studies and misaligns.
 %
-%   The sheet still has only the 42 behaviour-bearing arms, so the neural-only
+%   The sheet still has only the 42 arms with a curated row, so the no-sheet
 %   arm has no curated id and one is spliced in at its index with the value in
 %   cfg.noBehavStudyID. Existing ids are arbitrary labels, so a fresh id past
 %   the current maximum leaves every other study's id untouched. Adding a real
@@ -58,7 +58,8 @@ function cfg = nps_study_config(varargin)
 %   .ccode .Idx           per-study behavioural / imaging column picks (43-set)
 %   .idx_vec              sign per non-placebo contrast (+1 = low-minus-high pain)
 %   .nplac                number of Zunhammer placebo studies (appended, no flip)
-%   .noBehavIdx .noBehavReason  the retained arm that has no behaviour, and why
+%   .noBehavIdx .noBehavReason  the retained arms that have no behaviour, and why
+%   .noSheetIdx           the arm with no worksheet row (a subset of noBehavIdx)
 %   .noBehavStudyID       the paper-level id spliced in for that arm
 %   .ColNames .Group_labels .StudyID    43-long, canonical order
 %   .GRP                  the 8 class names, MATLAB-safe (Placebo_C not Placebo+C)
@@ -96,10 +97,24 @@ cfg.Idx   = {[1],[1],[1],[2],[1],[6],[1:2],[1],[1:2],[3],[1],[1], ...
 cfg.idx_vec = [-1 1 1 1 -1 1 1 1 1 1 1 -1 -1 1 1 1 -1 -1 1 1 1 -1 1 1 1 1]';
 cfg.nplac   = 17;      % Zunhammer placebo studies: already analgesia-signed
 
-% Retained, not dropped: imaging for 22 subjects, no behavioural ratings.
-cfg.noBehavIdx     = 3;
-cfg.noBehavReason  = ['Brascher_2016_control (becker_2016_pain_control): ' ...
-                      'imaging only, Subj_Level.data is all-NaN (n=0 ratings)'];
+% Retained, not dropped: imaging is fine, no usable behavioural ratings.
+%   3  Brascher_2016_control      -- Subj_Level.data is all-NaN upstream (n=0 ratings)
+%   22 Roy_2009_emotionModulation -- the only pain-rating variable that exists for this
+%      study is the MEAN-CENTRED regressor from the paper's Fig 2C analysis. Centring
+%      alone would be recoverable, but the ratings were rescaled as well, and published
+%      information bounds the arm's d only to [0.96, 2.85] -- about 3.3 between-arm SDs,
+%      so it cannot be placed. See outputs/literature_check_all_arms.md, D5/D5a/D5b.
+%      Its imaging (neg_vs_pos, the paper's own primary contrast, chosen to control
+%      arousal) is unaffected and is kept.
+cfg.noBehavIdx     = [3 22];
+cfg.noBehavReason  = ['Brascher_2016_control (all-NaN ratings upstream) and ' ...
+                      'Roy_2009_emotionModulation (only a mean-centred, rescaled ' ...
+                      'regressor exists; d bounded to [0.96,2.85], unusable)'];
+
+% The arm with no row in the curation worksheet. NOT the same set as noBehavIdx:
+% Roy has a curated StudyID and stays in the sheet, it simply has no ratings.
+% Only Brascher needs an id spliced in.
+cfg.noSheetIdx     = 3;
 cfg.noBehavStudyID = 37;   % own paper; not in the worksheet, see above
 
 % ---- 8 classes + palette (order = sorted unique, matches every plot) ----
@@ -126,7 +141,7 @@ assert(numel(CN)==nRaw && numel(GL)==nRaw, ...
     numel(CN), numel(GL), nRaw, numel(cfg.idx_vec), cfg.nplac);
 % NB the labels file also carries stale group_/group_id/pl_labels_list (41-long)
 % and its own copies of ccode/Idx. They are ignored here on purpose.
-% All 43 are kept; the no-behaviour arm stays in place at cfg.noBehavIdx.
+% All 43 are kept; the no-behaviour arms stay in place at cfg.noBehavIdx.
 cfg.ColNames = CN; cfg.Group_labels = GL;
 
 % ---- StudyID from the curation worksheet ----
@@ -139,7 +154,7 @@ assert(numel(sid)==numel(CN)-1, ...
     ['nps_study_config: worksheet %s has %d rows but there are %d interventions ' ...
      'minus the neural-only arm = %d expected. Re-sync the sheet with the label ' ...
      'file (and if you have added a row for %s, drop the splice below).'], ...
-    cfg.worksheet, numel(sid), numel(CN), numel(CN)-1, CN{cfg.noBehavIdx});
+    cfg.worksheet, numel(sid), numel(CN), numel(CN)-1, CN{cfg.noSheetIdx});
 assert(all(isfinite(sid)), 'nps_study_config: non-numeric Study ID in the worksheet');
 assert(isequal(iid(:)',1:numel(iid)), ...
     'nps_study_config: worksheet Intervention ID must be 1..%d in order', numel(iid));
@@ -149,9 +164,9 @@ assert(isequal(iid(:)',1:numel(iid)), ...
 assert(~ismember(cfg.noBehavStudyID, sid), ...
     ['nps_study_config: noBehavStudyID %d already appears in the worksheet. ' ...
      'Pick an unused id, or add a real row for %s and remove the splice.'], ...
-    cfg.noBehavStudyID, CN{cfg.noBehavIdx});
+    cfg.noBehavStudyID, CN{cfg.noSheetIdx});
 sid = sid(:);
-cfg.StudyID = [sid(1:cfg.noBehavIdx-1); cfg.noBehavStudyID; sid(cfg.noBehavIdx:end)];
+cfg.StudyID = [sid(1:cfg.noSheetIdx-1); cfg.noBehavStudyID; sid(cfg.noSheetIdx:end)];
 assert(numel(cfg.StudyID)==numel(CN), ...
     'nps_study_config: StudyID came out %d long, expected %d', ...
     numel(cfg.StudyID), numel(CN));
@@ -160,7 +175,7 @@ assert(numel(cfg.StudyID)==numel(CN), ...
 % Compared against CN with the neural-only arm removed, since the sheet has no
 % row for it.
 wlab = string(W.('New Label (Lastname_year_contrast)'));
-CNws = CN; CNws(cfg.noBehavIdx) = [];
+CNws = CN; CNws(cfg.noSheetIdx) = [];
 mism = find(~strcmp(strtrim(wlab(:)), strtrim(string(CNws(:)))));
 if ~isempty(mism)
     msg = sprintf(['nps_study_config: %d label(s) differ between %s and the ' ...

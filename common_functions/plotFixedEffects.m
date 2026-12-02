@@ -14,6 +14,16 @@ function plotFixedEffects(stats, cl_mat2, varargin)
 %             original, unsorted order from stats).
 %
 %   Name-value options:
+%     'SortDirection'    - 'descend' (default) orders bars from the largest beta
+%                          to the smallest; 'ascend' orders most-negative first.
+%                          Use 'ascend' for pain-signature outcomes so the
+%                          analgesic end leads, matching an analgesia-oriented
+%                          panel beside it.
+%
+%     'Parent'           - target axes. When given, the panel is drawn into that
+%                          axes instead of a new figure, so several can be
+%                          tiled (see fig_lmm_covariate_grid).
+%
 %     'specialIntercept' - if true (default), keep the first coefficient in
 %                          first position and color it gray. If false, sort
 %                          all coefficients together. Colors are always
@@ -65,7 +75,19 @@ function plotFixedEffects(stats, cl_mat2, varargin)
     addParameter(p, 'SubjectColor', [], @(x) isempty(x) || (isnumeric(x)&&isequal(size(x),[1 3])));
     addParameter(p, 'ViolinWidth', 0.40, @(x) isnumeric(x)&&isscalar(x)&&x>0);
     addParameter(p, 'ViolinAlpha', 0.55, @(x) isnumeric(x)&&isscalar(x)&&x>=0&&x<=1);
+    % Draw into an existing axes instead of opening a new figure, so these
+    % panels can be tiled. Everything below works off gca, so making the
+    % target current is all that is needed.
+    addParameter(p, 'Parent', [], @(x) isempty(x) || isgraphics(x,'axes'));
+    % Which end of the scale leads. 'descend' (default) puts the largest beta
+    % first; 'ascend' puts the most negative first, which is what you want
+    % when the outcome is a pain signature and the analgesic effects are the
+    % negative ones.
+    addParameter(p, 'SortDirection', 'descend', ...
+        @(x) any(validatestring(x, {'ascend','descend'})));
     parse(p, varargin{:});
+    parentAx     = p.Results.Parent;
+    sortDir      = validatestring(p.Results.SortDirection, {'ascend','descend'});
     specialIntercept = p.Results.specialIntercept;
     plotType     = validatestring(p.Results.PlotType, {'bar','violin'});
     mdl          = p.Results.Model;
@@ -111,10 +133,12 @@ function plotFixedEffects(stats, cl_mat2, varargin)
 
     originalIdx = (1:n)';
     if specialIntercept
-        [~, sortIdx] = sort(betas(2:end), 'ascend');
+        % The intercept stays pinned in first position; the rest sort under it,
+        % and 'descend' here means the same thing as below once reversed.
+        [~, sortIdx] = sort(betas(2:end), flipDir(sortDir));
         idx = [1; sortIdx(:) + 1];
     else
-        [~, idx] = sort(betas, 'descend');
+        [~, idx] = sort(betas, sortDir);
         idx = idx(:);
     end
 
@@ -134,7 +158,12 @@ function plotFixedEffects(stats, cl_mat2, varargin)
     negLen = betas - lo;
     posLen = up - betas;
     cf = 1.6;
-    figure('Position',[0.5 0.5 cf*320 cf*240]); hold on;
+    if isempty(parentAx)
+        figure('Position',[0.5 0.5 cf*320 cf*240]);
+    else
+        axes(parentAx); %#ok<LAXES>  -- make the caller's tile current
+    end
+    hold on;
     if isViolin
         % violin = KDE of subject partial residuals, clipped to observed range
         for i = 1:n
@@ -264,4 +293,10 @@ function s = pStars(p)
     elseif p < 0.05,  s = '*';
     else,             s = '';
     end
+end
+
+function d = flipDir(d)
+% specialIntercept sorts the non-intercept terms with the opposite keyword
+% from the main branch (it always has), so honour SortDirection by flipping.
+if strcmp(d,'descend'), d = 'ascend'; else, d = 'descend'; end
 end

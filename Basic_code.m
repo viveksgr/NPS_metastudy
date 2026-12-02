@@ -149,15 +149,15 @@ data_cell2 = cellfun(fun, data_cell, 'UniformOutput', false); % CSF removal on u
 tmap_iv.dat(and(tmap_iv.dat<ts(1),tmap_iv.dat>-ts(2)))=0;
 tmpl = image_vector('image_names', 'fmriprep20_template.nii');
 tiv_rs = resample_space(tmap_iv, tmpl);
-plot_contrast_montage(tiv_rs,'ts',ts)
+% plot_contrast_montage(tiv_rs,'ts',ts)
 % z=zscore(maps(k,:)'); zt=z; zt(abs(z)<cfg.zthr)=0; obj=template; obj.dat=zt; obj=resample_space(obj,tmpl);
-
-o2 = montage(obj,'compact2','noverbose');
-
-mapmin = min(tiv_rs.dat(:), [], 'omitnan');
-mapmax = max(tiv_rs.dat(:), [], 'omitnan');
-dat_disp = threshold(tiv_rs, [ts(2) ts(1)], 'raw-outside');
-o2 = montage(dat_disp, 'trans', 'cmaprange', [mapmin ts(2) ts(1) mapmax]);
+% 
+% o2 = montage(obj,'compact2','noverbose');
+% 
+% mapmin = min(tiv_rs.dat(:), [], 'omitnan');
+% mapmax = max(tiv_rs.dat(:), [], 'omitnan');
+% dat_disp = threshold(tiv_rs, [ts(2) ts(1)], 'raw-outside');
+% o2 = montage(dat_disp, 'trans', 'cmaprange', [mapmin ts(2) ts(1) mapmax]);
 % montage(tiv_rs,'trans');
 
 % GLM
@@ -251,13 +251,13 @@ cohensD_rawpain.Name = cohensD.Name;
 
 [fig, summary] = plotGroupSubjectPie(cohensD, Group_labels, cl_mat, 'FigureTitle', 'NPS: subjects per group');
 
-% NPS vs Pain
-plotCohensD_bivariate_byGroup(cohensD,cohensD_rawpain, Group_labels, ...
-    'GroupRegions', true,  'Color',cl_mat,'GroupRegionStyle', 'ellipse','GroupRegionAlpha', 0.08,'XLim', [-2.75 1], 'YLim', [-3 0.5],'XLabel','NPS','YLabel','Pain');
+% % NPS vs Pain
+% plotCohensD_bivariate_byGroup(cohensD,cohensD_rawpain, Group_labels, ...
+%     'Color',cl_mat,'XLabel','NPS','YLabel','Pain');
 
-% SIIPS vs Pain
-plotCohensD_bivariate_byGroup(cohensD2,cohensD_rawpain, Group_labels, ...
-    'GroupRegions', true,  'Color',cl_mat,'GroupRegionStyle', 'ellipse','GroupRegionAlpha', 0.08,'XLim', [-2.75 1], 'YLim', [-3 0.5],'XLabel','SIIPS','YLabel','Pain');
+% % SIIPS vs Pain
+% plotCohensD_bivariate_byGroup(cohensD2,cohensD_rawpain, Group_labels, ...
+%     'GroupRegions', true,  'Color',cl_mat,'GroupRegionStyle', 'ellipse','GroupRegionAlpha', 0.08,'XLim', [-2.75 1], 'YLim', [-3 0.5],'XLabel','SIIPS','YLabel','Pain');
 
 results = classify_activation_pattern_v2( ...
     cohensD.d, cohensD.SE, ...
@@ -282,33 +282,83 @@ SIIPS_sc(isnan(SIIPS_sc))=[];
 % [tbl, X, groupVec, varNames] = createMixedDesignEffectTable(Group_labels, cohensD.n,[],[],'referenceLevel','Placebo');
 % [tbl, X, groupVec, varNames, info] = createMixedDesignDummyTable(Group_labels, cohensD.n,[],[],'referenceLevel','Placebo');
 
-[tbl, X, groupVec, varNames, info] = createMixedDesignFullDummyTable(Group_labels, cohensD.n);
+% ---- study-level covariates: stimulation site and pain modality ---------
+% worksheets/study_modality_site.csv has one row per ARM in Group_labels order
+% (verified against labels_update9.mat and the ROI cache), so it goes straight
+% to createMixedDesignFullDummyTable as studyCovs.
+%   OnArm   1 = stimulus applied to arm/hand, 0 = anywhere else. The non-arm
+%           group pools calf/leg with the two visceral (rectal distension)
+%           studies: there are only 6 non-arm arms in total, far too few to
+%           separate sites, so this is arm vs NOT-on-arm.
+%   Thermal 1 = thermal (contact heat or laser), 0 = electrical, pressure or
+%           visceral. Modality has 5 levels but 34 of 43 arms are contact heat,
+%           so the binary is the only version that is estimable here.
+% Both are nuisance covariates: they are here so the class betas are adjusted
+% for them, not because their own betas are of interest.
+COV_T = readtable(fullfile(fileparts(which('Basic_code')), 'worksheets', ...
+    'study_modality_site.csv'), 'TextType', 'string');
+assert(height(COV_T) == numel(Group_labels), ...
+    'covariate table has %d rows but there are %d arms', height(COV_T), numel(Group_labels));
+assert(all(COV_T.study == string(ColNames(:))), ...
+    'covariate table is not in ColNames order -- do not fit, the rows are misaligned');
+if ~isequal(COV_T.n(:), cohensD.n(:))
+    warning('Basic_code:covN', ['covariate table n and cohensD.n differ for %d arms; ' ...
+        'using cohensD.n for the expansion.'], sum(COV_T.n(:) ~= cohensD.n(:)));
+end
+studyCovs = [COV_T.OnArm COV_T.Thermal];
+covNames  = {'OnArm','Thermal'};
+
+[tbl, X, groupVec, varNames, info] = createMixedDesignFullDummyTable( ...
+    Group_labels, cohensD.n, studyCovs, covNames);
+
+% DO NOT index the fixed effects positionally once covariates are in the model.
+% fitlme orders fixed effects by the TABLE COLUMN order, not by the order terms
+% appear in the formula, and createMixedDesignFullDummyTable puts the
+% covariates before the class dummies. So with OnArm/Thermal added, the rows
+% come back as [OnArm; Thermal; Cognitive; ... ; Social] and the old
+% stats(1:8,:) would silently have plotted the two covariates plus the first
+% six classes. clsRows picks the eight class rows by NAME instead, which also
+% preserves the alphabetical order that cl_mat's colours assume.
+CLS = 'Conditioning + Mindfulness + Control + Placebo + Cognitive + Placebo_C + Remifentanil + Social';
+COV = 'OnArm + Thermal';
+CLSNAMES = {'Cognitive','Conditioning','Control','Mindfulness', ...
+            'Placebo','Placebo_C','Remifentanil','Social'};
+clsRows = @(st) st(ismember(string(st.Name), string(CLSNAMES)), :);
 
 % Basic NPS
 tbl.NPS = zscore(NPS_sc);
-lme2 = fitlme(tbl, 'NPS ~ -1+ Conditioning + Mindfulness + Control + Placebo + Cognitive + Placebo_C + Remifentanil + Social + (1|StudyID)');
+lme2_base = fitlme(tbl, ['NPS ~ -1+ ' CLS ' + (1|StudyID)']);
+lme2 = fitlme(tbl, ['NPS ~ -1+ ' CLS ' + ' COV ' + (1|StudyID)']);
 disp(lme2);
 [~,~,stats] = fixedEffects(lme2,'dfmethod','satterthwaite')
-plotFixedEffects(stats(1:8,:), cl_mat, 'specialIntercept', false, 'Model', lme2, 'PlotType', 'violin','ShowSubjects', true,'ViolinWidth' , 0.30)
+compare_cov_adjustment(lme2_base, lme2, 'NPS');
+plotFixedEffects(clsRows(stats), cl_mat, 'specialIntercept', false, 'Model', lme2, 'PlotType', 'violin','ShowSubjects', true,'ViolinWidth' , 0.30)
 
 % 
 % X = designMatrix(lme2, 'Fixed');
 
-
 % Basic SIIPS
 tbl.SIIPS = zscore(SIIPS_sc);
-lme2 = fitlme(tbl, 'SIIPS  ~ -1+ Conditioning + Mindfulness + Control + Cognitive + Placebo_C + Remifentanil + Social + Placebo + (1|StudyID)');
+lme2_base = fitlme(tbl, ['SIIPS ~ -1+ ' CLS ' + (1|StudyID)']);
+lme2 = fitlme(tbl, ['SIIPS ~ -1+ ' CLS ' + ' COV ' + (1|StudyID)']);
 disp(lme2);
 [~,~,stats] = fixedEffects(lme2,'dfmethod','satterthwaite')
-plotFixedEffects(stats(1:8,:), cl_mat,'specialIntercept', false, 'Model', lme2, 'PlotType', 'violin','ShowSubjects', true,'ViolinWidth' , 0.30)
+compare_cov_adjustment(lme2_base, lme2, 'SIIPS');
+plotFixedEffects(clsRows(stats), cl_mat,'specialIntercept', false, 'Model', lme2, 'PlotType', 'violin','ShowSubjects', true,'ViolinWidth' , 0.30)
 
-% NPS~SIIPS 
+% NPS~SIIPS
+% NB no OnArm/Thermal here on purpose: this model's plots index stats(9:end,:)
+% to pull the eight SIIPS interactions. fitlme orders fixed effects by table
+% column order, so adding the covariates would put them in rows 1-2 and shift
+% that slice by two -- silently, with no error. Add them only together with a
+% name-based selection like clsRows above. 
 lme2 = fitlme(tbl, ['NPS ~ -1+ Conditioning + Mindfulness + Control + Cognitive + Placebo_C + Remifentanil + Social + Placebo +' ...
     'SIIPS:Conditioning + SIIPS:Mindfulness + SIIPS:Control + SIIPS:Cognitive + SIIPS:Placebo_C + SIIPS:Remifentanil + SIIPS:Social + SIIPS:Placebo + (1|StudyID)']);
 disp(lme2);
 [~,~,stats] = fixedEffects(lme2,'dfmethod','satterthwaite')
 plotFixedEffects(stats(9:end,:), cl_mat,'specialIntercept', false)
 plotInteractionSlopes(stats(9:end,:), cl_mat, 'Model', lme2)
+
 % % Regressed regression with JKCorr
 % tbl.NPS = (NPS_sc_reg);
 % lme2 = fitlme(tbl, 'NPS ~ 1+ Label_Conditioning + Label_Mindfulness + Label_Cognitive + Label_Placebo_ + Label_Remifentanil + Label_Social + (1|StudyID)');

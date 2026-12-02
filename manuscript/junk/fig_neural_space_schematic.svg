@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="325" viewBox="0 0 680 325">
+<title>Two-axis neural space of analgesia</title>
+<desc>The grand-mean analgesia contrast defines two opposed region sets. Each study arm receives one coordinate on each, so arms occupy a two-dimensional plane, expanded to nine components by ICA.</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="#55534E" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+</defs>
+
+<g font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+
+<rect x="40" y="45" width="170" height="50" rx="4" fill="#F2F2EF" stroke="#9A9A93" stroke-width="0.8"/>
+<text x="125" y="67" text-anchor="middle" font-size="14" font-weight="500" fill="#33322E">grand-mean map</text>
+<text x="125" y="83" text-anchor="middle" font-size="12" font-weight="400" fill="#5A584F">low &#8722; high pain</text>
+
+<path d="M210 70H230" fill="none" stroke="#55534E" stroke-width="1.2"/>
+<path d="M230 70H244" fill="none" stroke="#55534E" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M230 70V140H244" fill="none" stroke="#55534E" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+<rect x="250" y="45" width="160" height="50" rx="4" fill="#DDEAF6" stroke="#2E6DA4" stroke-width="0.8"/>
+<text x="330" y="67" text-anchor="middle" font-size="14" font-weight="500" fill="#1B4A75">negative set</text>
+<text x="330" y="83" text-anchor="middle" font-size="12" font-weight="400" fill="#2E6DA4">down with analgesia</text>
+
+<rect x="250" y="115" width="160" height="50" rx="4" fill="#FCE8DC" stroke="#D2691E" stroke-width="0.8"/>
+<text x="330" y="137" text-anchor="middle" font-size="14" font-weight="500" fill="#8A4116">positive set</text>
+<text x="330" y="153" text-anchor="middle" font-size="12" font-weight="400" fill="#B4581A">up with analgesia</text>
+
+<path d="M410 70H442" fill="none" stroke="#55534E" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M410 140H442" fill="none" stroke="#55534E" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+<text x="450" y="32" font-size="12" font-weight="400" fill="#5A584F">arms in a 2-D plane</text>
+<rect x="450" y="40" width="200" height="160" rx="4" fill="none" stroke="#9A9A93" stroke-width="0.7" stroke-dasharray="4 3"/>
+<text x="470" y="58" font-size="12" font-weight="400" fill="#1B4A75">repression, &#8722; set</text>
+<path d="M478 178V64" fill="none" stroke="#55534E" stroke-width="1"/>
+<path d="M478 178H638" fill="none" stroke="#55534E" stroke-width="1"/>
+<text x="470" y="194" font-size="12" font-weight="400" fill="#8A4116">activation, + set</text>
+<g fill="#6E6C66">
+<circle cx="500" cy="162" r="4.5"/>
+<circle cx="519" cy="150" r="4.5"/>
+<circle cx="537" cy="133" r="4.5"/>
+<circle cx="558" cy="113" r="4.5"/>
+<circle cx="581" cy="97" r="4.5"/>
+<circle cx="605" cy="77" r="4.5"/>
+<circle cx="624" cy="68" r="4.5"/>
+</g>
+
+<path d="M550 200V220H235V233" fill="none" stroke="#55534E" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+<rect x="150" y="235" width="170" height="50" rx="4" fill="#F2F2EF" stroke="#9A9A93" stroke-width="0.8"/>
+<text x="235" y="257" text-anchor="middle" font-size="14" font-weight="500" fill="#33322E">two axes</text>
+<text x="235" y="273" text-anchor="middle" font-size="12" font-weight="400" fill="#5A584F">coarsest cut</text>
+
+<path d="M320 260H356" fill="none" stroke="#55534E" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+<rect x="360" y="235" width="170" height="50" rx="4" fill="#F2F2EF" stroke="#9A9A93" stroke-width="0.8"/>
+<text x="445" y="257" text-anchor="middle" font-size="14" font-weight="500" fill="#33322E">nine components</text>
+<text x="445" y="273" text-anchor="middle" font-size="12" font-weight="400" fill="#5A584F">ICA section</text>
+
+<rect x="200" y="300" width="11" height="11" rx="2" fill="#FCE8DC" stroke="#D2691E" stroke-width="0.8"/>
+<text x="217" y="310" font-size="12" font-weight="400" fill="#5A584F">positive set</text>
+<rect x="330" y="300" width="11" height="11" rx="2" fill="#DDEAF6" stroke="#2E6DA4" stroke-width="0.8"/>
+<text x="347" y="310" font-size="12" font-weight="400" fill="#5A584F">negative set</text>
+
+</g>
+</svg>

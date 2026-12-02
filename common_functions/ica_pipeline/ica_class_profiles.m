@@ -54,14 +54,35 @@ function res = ica_class_profiles(datamat_path, varargin)
 %   'alpha'     significance level for the star (default 0.05)
 %   'correct'   BH-FDR across ICs before starring (default true). false stars
 %               on uncorrected p -- the descriptive reading; see above.
-%   'order'     row order: 'profile' (default) puts ICs with similar class
-%               profiles next to each other, via average linkage on
-%               correlation distance across the 8 class means with optimal leaf
-%               ordering. This is DISPLAY ONLY -- no clustering is reported,
-%               nothing is grouped, and the CSVs stay in IC order (with a 'row'
-%               column recording where each landed). 'ic' keeps IC order.
-%               Correlation over 8 points is noisy, so read the ordering as a
-%               convenience for the eye, not as structure.
+%   'order'     row order. 'contrast' (default) sorts ICs by rContrast, the
+%               correlation of the IC map with the grand-mean contrast, so the
+%               ICs whose regions go UP in the average low-minus-high-pain
+%               contrast sit at the top and the ones that go DOWN at the
+%               bottom, in two contiguous blocks with a separator drawn at the
+%               sign change. Sorting rather than merely grouping is deliberate:
+%               it places any IC that is near-orthogonal to the contrast right
+%               at the boundary, where the fact that its side is undetermined
+%               is visible rather than hidden by a hard split. rContrast is
+%               written to the tests CSV so the grouping can be checked.
+%               'profile' puts ICs with similar class profiles next to each
+%               other, via average linkage on correlation distance across the 8
+%               class means with optimal leaf ordering; correlation over 8
+%               points is noisy, so read that one as a convenience for the eye,
+%               not as structure. 'ic' keeps IC order.
+%               ALL of these are DISPLAY ONLY -- no clustering is reported,
+%               nothing is grouped, no test depends on the order, and the CSVs
+%               stay in IC order (with a 'displayRow' column recording where
+%               each landed).
+%   'classorder' column order. 'nps' (default) orders the classes by mean NPS,
+%               most negative first, i.e. by how much the signature goes down:
+%               Remifentanil, Conditioning, Mindfulness, Social, Placebo_C,
+%               Cognitive, Placebo, Control. Averaged over ARMS and then over
+%               the arms of a class, the same unit the ANOVA uses (the
+%               subject-mean ordering is identical here, so the choice does not
+%               matter in practice). 'fixed' keeps the alphabetical GRP order.
+%               Column order is display only -- class is a grouping factor, so
+%               no F or p can depend on it. The realised order and each class's
+%               NPS are written to the profiles CSV.
 %   'clim'      colour limit (default: max |value| in the image)
 %   'roi_cells' ROI cache for arm identity (default via ica_roi_cells)
 %   'Coverage'/'MinFrac'  passed to ica_roi_cells (defaults 95 / 0.5)
@@ -82,7 +103,8 @@ addParameter(p,'names',{});
 addParameter(p,'metric','d');
 addParameter(p,'alpha',0.05,@(x)isnumeric(x)&&isscalar(x)&&x>0&&x<1);
 addParameter(p,'correct',true,@islogical);
-addParameter(p,'order','profile',@(x)any(strcmpi(x,{'profile','ic'})));
+addParameter(p,'order','contrast',@(x)any(strcmpi(x,{'contrast','profile','ic'})));
+addParameter(p,'classorder','nps',@(x)any(strcmpi(x,{'nps','fixed'})));
 addParameter(p,'clim',[]);
 addParameter(p,'roi_cells','');
 addParameter(p,'Coverage',95); addParameter(p,'MinFrac',0.5);
@@ -91,7 +113,11 @@ parse(p,varargin{:}); cfg = p.Results;
 GRP = {'Cognitive','Conditioning','Control','Mindfulness','Placebo','Placebo_C','Remifentanil','Social'};
 nG = numel(GRP);
 
-D = load(datamat_path,'ica_A','tbl2'); A = D.ica_A; T = D.tbl2;
+D = load(datamat_path,'ica_A','tbl2','ic_align'); A = D.ica_A; T = D.tbl2;
+% rContrast: map vs grand-mean contrast, saved by ica_build_datamat on the
+% delivered orientation. Only needed for 'order','contrast'.
+icAlign = nan(size(A,2),1);
+if isfield(D,'ic_align') && numel(D.ic_align)==size(A,2), icAlign = D.ic_align(:); end
 [~,gi] = max(T{:,GRP},[],2);                      % class index per subject
 K = size(A,2);
 comps = cfg.comps; if isempty(comps), comps = 1:K; end
@@ -115,6 +141,25 @@ assert(isequal(armGi(arm), gi), ...
     ['ica_class_profiles: %d subject rows disagree between the ROI cache arms ' ...
      'and tbl2''s class columns -- the cache and the datamat are out of sync.'], ...
     sum(armGi(arm) ~= gi));
+
+% ---- column order: classes by how far NPS goes down -------------------
+% Arm means first, then the mean over a class's arms, so a class is its
+% acquisitions rather than its subject count -- the same unit as the ANOVA
+% below. Display only: class enters the test as a grouping factor, so no F or
+% p can depend on the order of the columns.
+npsArm = nan(numel(ni),1);
+for a = 1:numel(ni), npsArm(a) = mean(T.NPS(arm==a), 'omitnan'); end
+npsClass = nan(nG,1);
+for g = 1:nG, npsClass(g) = mean(npsArm(armGi==g), 'omitnan'); end
+if strcmpi(cfg.classorder,'nps')
+    [~, cord] = sort(npsClass, 'ascend');      % most negative (biggest drop) first
+else
+    cord = (1:nG)';
+end
+GRP = GRP(cord); npsClass = npsClass(cord);
+% gi/armGi are indices INTO GRP, so they have to be remapped with it.
+inv = zeros(nG,1); inv(cord) = 1:nG;
+gi = inv(gi); armGi = inv(armGi);
 
 % ---- the image values -------------------------------------------------
 Sc = A(:,comps);
@@ -152,12 +197,31 @@ end
 
 % Display order only. Computed after the stats so nothing statistical depends
 % on it, and the CSVs below stay in IC order.
-if strcmpi(cfg.order,'profile'), ord = profile_order(mu); else, ord = 1:nc; end
+rc = icAlign(comps(:));
+switch lower(cfg.order)
+    case 'contrast'
+        if all(isnan(rc))
+            warning('ica_class_profiles:noAlign', ...
+                ['no ic_align in %s, so ''order'',''contrast'' cannot be ' ...
+                 'applied; keeping IC order. Rebuild with ica_build_datamat.'], ...
+                datamat_path);
+            ord = 1:nc;
+        else
+            [~, ord] = sort(rc, 'descend', 'MissingPlacement','last');
+        end
+    case 'profile', ord = profile_order(mu);
+    otherwise,      ord = 1:nc;
+end
+ord = ord(:)';
 row = nan(nc,1); row(ord) = (1:nc)';
+% Where the contrast sign changes in the displayed order: a separator goes
+% there, and it is the only thing the grouping asserts.
+nPosContrast = sum(rc > 0);
 
 res = struct('classes',{GRP},'comps',comps,'names',{lbl},'mean',mu,'sem',se, ...
     'F',F,'p',pv,'q',q,'star',star,'df1',df1,'df2',df2,'nArm',nArm, ...
-    'metric',lower(cfg.metric),'corrected',cfg.correct,'order',ord(:),'row',row);
+    'metric',lower(cfg.metric),'corrected',cfg.correct,'order',ord(:),'row',row, ...
+    'rContrast',rc,'npsClass',npsClass,'classorder',lower(cfg.classorder));
 
 fprintf('\n== IC x class profile: which ICs distinguish the 8 classes ==\n');
 fprintf('   (one-way ANOVA on %d ARM means, %s, %d ICs)\n', nArm, ...
@@ -174,6 +238,26 @@ fprintf('  -> %d of %d ICs distinguish the classes (%s)\n', sum(star), nc, ...
     ternary(cfg.correct, sprintf('FDR q < %g', cfg.alpha), ...
                          sprintf('uncorrected p < %g', cfg.alpha)));
 
+if strcmpi(cfg.classorder,'nps')
+    fprintf('\n   columns by class mean NPS (arm-averaged, most negative first):\n');
+    for g = 1:nG, fprintf('     %-14s %+8.2f\n', GRP{g}, npsClass(g)); end
+end
+if strcmpi(cfg.order,'contrast') && ~all(isnan(rc))
+    fprintf('\n   rows by rContrast (map vs grand-mean contrast):\n');
+    for j = ord
+        fprintf('     %-12s %+6.3f  %s\n', lbl{j}, rc(j), ...
+            ternary(rc(j) > 0, 'up in contrast', 'down in contrast'));
+    end
+    % A component near-orthogonal to the contrast has no side: say so, because
+    % the picture will still put it in one of the two blocks.
+    amb = find(abs(rc) < 0.05);
+    if ~isempty(amb)
+        fprintf(['   NB %s near-orthogonal to the contrast (|rContrast| < 0.05), ' ...
+            'so which\n      block they fall in is arbitrary -- they are sorted ' ...
+            'to the boundary.\n'], strjoin(lbl(amb), ', '));
+    end
+end
+
 % ---- image ------------------------------------------------------------
 cl = cfg.clim; if isempty(cl), cl = max(abs(mu(:))); end
 if cl <= 0, cl = 1; end
@@ -188,6 +272,12 @@ set(ax,'XTick',1:nG,'XTickLabel',GRP,'XTickLabelRotation',35, ...
 hold(ax,'on');
 for g = 1.5:1:(nG-0.5), plot(ax,[g g],[0.5 nc+0.5],'-','Color',[1 1 1],'LineWidth',0.6); end
 for j = 1.5:1:(nc-0.5), plot(ax,[0.5 nG+0.5],[j j],'-','Color',[1 1 1],'LineWidth',0.6); end
+% Divide the two contrast blocks. A line, not a label -- the values are in the
+% CSV, and nothing is written on the pixels.
+if strcmpi(cfg.order,'contrast') && nPosContrast > 0 && nPosContrast < nc
+    plot(ax,[0.5 nG+0.5],(nPosContrast+0.5)*[1 1],'-','Color',[0.15 0.15 0.15], ...
+        'LineWidth',1.8);
+end
 title(ax, sprintf('IC profile across intervention classes   (* = distinguishes classes, %s)', ...
     ternary(cfg.correct, sprintf('FDR q < %g', cfg.alpha), ...
                          sprintf('uncorrected p < %g', cfg.alpha))), ...
@@ -200,14 +290,16 @@ save_fig(cfg.out);
 icid = comps(:); icl = string(lbl(:)); cls = string(GRP(:));
 [gg,jj] = ndgrid(1:nG, 1:nc);                     % mu/se are nc x nG
 muT = mu'; seT = se';                             % -> nG x nc, column-major over (g,j)
-save_stats(table(icid(jj(:)), icl(jj(:)), cls(gg(:)), nSub(gg(:))', ...
-    muT(:), seT(:), repmat(string(lower(cfg.metric)),nG*nc,1), ...
-    'VariableNames',{'IC','Label','Class','nSubj','mean','sem','metric'}), ...
+npsT = npsClass(:);
+save_stats(table(icid(jj(:)), icl(jj(:)), cls(gg(:)), gg(:), npsT(gg(:)), ...
+    nSub(gg(:))', muT(:), seT(:), repmat(string(lower(cfg.metric)),nG*nc,1), ...
+    'VariableNames',{'IC','Label','Class','displayCol','classNPS','nSubj', ...
+                     'mean','sem','metric'}), ...
     'outputs/ica_class_profiles.csv');
-save_stats(table(icid, icl, F, df1, df2, pv, q, star, row, repmat(nArm,nc,1), ...
-    repmat(cfg.correct,nc,1), ...
+save_stats(table(icid, icl, F, df1, df2, pv, q, star, row, rc, ...
+    repmat(nArm,nc,1), repmat(cfg.correct,nc,1), ...
     'VariableNames',{'IC','Label','F','df1','df2','p','q','distinguishes', ...
-                     'displayRow','nArm','fdrCorrected'}), ...
+                     'displayRow','rContrast','nArm','fdrCorrected'}), ...
     'outputs/ica_class_profiles_tests.csv');
 end
 

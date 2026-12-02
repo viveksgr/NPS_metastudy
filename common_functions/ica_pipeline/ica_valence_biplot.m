@@ -24,13 +24,17 @@ function res = ica_valence_biplot(varargin)
 %   'flipics' flip each IC to analgesia polarity via corr with pain (default true);
 %             false = keep the delivered IC sign so this figure is consistent with
 %             the rest of the pipeline. The AXES stay analgesia-oriented either way.
-%             NB since ica_build_datamat gained 'SignBy','contrast' the delivered
-%             ICs are ALREADY analgesia-oriented, anchored on the grand-mean
-%             contrast map. flipics=true then re-anchors them on behaviour
-%             instead, which can disagree per IC and leave this figure's
-%             polarities out of step with every other IC figure. run_ica passes
-%             false for that reason; prefer false unless you specifically want
-%             the behaviour-anchored version.
+%             NB the delivered ICs are NO LONGER analgesia-oriented: since
+%             ica_build_datamat's anchor became 'positive', an IC's sign says
+%             only that its own map is positive-going, so the IC arrows here
+%             can point either way and the direction they point in is a
+%             FINDING (which components are analgesic and which are
+%             pain-coding) rather than a convention. run_ica passes false for
+%             that reason -- prefer false, so this figure agrees with every
+%             other IC figure. flipics=true forces all arrows into the
+%             analgesia half by construction, which makes the ROI-valence
+%             geometry readable but throws away that direction; use it only
+%             when that is what you want.
 %   'out'     figure stem (default outputs/fig_ica_valence_biplot); save_fig
 %             writes .png/.fig/.pdf, and the plotted coordinates go to
 %             outputs/ica_valence_biplot.csv (class centroids + IC footprints)
@@ -70,11 +74,18 @@ assert(size(X,2)==size(Sall,2) && numel(v)==size(Sall,2), ...
     size(Sall,2), size(X,2), numel(v));
 [~,gi]=max(T{:,GRP},[],2);
 
-% ---- projections, oriented so POSITIVE = ANALGESIA ----
+% ---- projections, with the AXES oriented so POSITIVE = ANALGESIA ----
 % This is an ANALGESIA contrast: positive-coding ROIs already point to analgesia
 % (x not flipped). Negative-coding ROIs code analgesia by suppression, so the y
-% axis IS flipped (+y = suppression = analgesia). Each IC is sign-flipped so a
-% higher score means more analgesia (corr with pain < 0).
+% axis IS flipped (+y = suppression = analgesia). That orientation is of the
+% AXES and is unconditional.
+%
+% The ICs are a separate question. Under 'flipics' each IC is additionally
+% sign-flipped so a higher score means more analgesia (corr with pain < 0);
+% with flipics=false (what run_ica uses) they keep the polarity
+% ica_build_datamat delivered, which under the 'positive' anchor is about the
+% map's own sign and says nothing about relief -- so an IC arrow pointing into
+% the negative quadrant is a pain-coding component, not a plotting error.
 pain=-analgesia_from_table(T); sA=std(Ak,0,1)';
 if cfg.flipics                                            % per-IC analgesia polarity
     % 'rows','complete': the imaging-only arm has NaN pain. Note this keeps the

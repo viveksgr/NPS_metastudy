@@ -5,8 +5,8 @@ function [BigDat_n, BigDat_raw] = build_behavioral_matrix(cfg, varargin)
 %   [BigDat_n, BigDat_raw] = build_behavioral_matrix(cfg, 'Normalize','InvStd')
 %
 % cfg from nps_study_config. Returns [nSubjMax x 43] NaN-padded matrices in the
-% canonical intervention order. The neural-only arm (cfg.noBehavIdx) is RETAINED
-% as an all-NaN column so the behavioural and imaging paths stay index-aligned;
+% canonical intervention order. The neural-only arms (cfg.noBehavIdx) are RETAINED
+% as all-NaN columns so the behavioural and imaging paths stay index-aligned;
 % build_subject_table turns it into NaN analgesia rows.
 %
 %   BigDat_raw  harvested and column-normalized, original contrast polarity
@@ -49,7 +49,7 @@ assert(size(BigDat,2)==nRaw, ...
     size(BigDat,2), nRaw);
 
 % ---- which arms have ratings: exactly one is expected not to ----
-% The neural-only arm is kept as an all-NaN column so this stays index-aligned
+% The neural-only arms are kept as all-NaN columns so this stays index-aligned
 % with the imaging path. Asserting the empty set EQUALS the declared one catches
 % both directions of drift: a study that lost its ratings, and one that gained
 % them and should no longer be listed as neural-only.
@@ -61,10 +61,10 @@ emptyCols = find(nOK==0);
 assert(isequal(emptyCols(:)', cfg.noBehavIdx(:)'), ...
     ['build_behavioral_matrix: columns with no ratings are %s but the config ' ...
      'declares only %s (%s). Reconcile nps_study_config before building.'], ...
-    mat2str(emptyCols), mat2str(cfg.noBehavIdx), harvNames{cfg.noBehavIdx});
+    mat2str(emptyCols), mat2str(cfg.noBehavIdx), strjoin(harvNames(cfg.noBehavIdx), ', '));
 if vb
-    fprintf('[behavioural] retained column %d with no ratings: %s\n', ...
-        cfg.noBehavIdx, cfg.noBehavReason);
+    fprintf('[behavioural] retained column(s) %s with no ratings: %s\n', ...
+        mat2str(cfg.noBehavIdx), cfg.noBehavReason);
 end
 
 % ---- trim all-NaN tail rows, normalize columns ----

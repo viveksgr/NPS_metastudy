@@ -35,7 +35,7 @@ function [tbl2, info] = build_subject_table(cfg, BigDat_n, Sgn_dat, nSub, vararg
 %            polarity flipped upstream in build_behavioral_matrix.
 %            Read it anywhere downstream with analgesia_from_table(T), which also
 %            handles older tables that still carry a pain-oriented `pain` column.
-%            The neural-only arm (cfg.noBehavIdx) gets NaN here; take the
+%            The neural-only arms (cfg.noBehavIdx) get NaN here; take the
 %            complete-case subset with has_behavior(T) in any analysis that uses
 %            behaviour, and leave all rows in place for neural-only ones.
 %   NPS/SIIPS are raw (un-z-scored) here; the LMM section z-scores per model.

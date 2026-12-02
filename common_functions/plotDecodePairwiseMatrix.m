@@ -126,6 +126,7 @@ function M = plotDecodePairwiseMatrix(R, ttl, varargin)
     set(gca,'Color',[0.88 0.88 0.88]);          % shows through the NaN diagonal
     set(findobj(gca,'Type','image'),'AlphaData',~isnan(M));
     colormap(diverging_bwr(256)); axis square; hold on;
+    % colormap('sky'); axis square; hold on;
     cb = colorbar; cb.Label.String = cbl;
 
     % ---- cell text ----

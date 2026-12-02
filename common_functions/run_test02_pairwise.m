@@ -66,6 +66,9 @@ function R = run_test02_pairwise(varargin)
 
 p = inputParser;
 addParameter(p,'MAT','datamat.mat');
+% 'TBL': a table to use instead of loading MAT (e.g. one with the IC product
+% columns from ic_product_table). The has_behavior filter is still applied.
+addParameter(p,'TBL',[],@(x)isempty(x)||istable(x));
 addParameter(p,'MODE','loso');
 addParameter(p,'KFOLD',5);
 addParameter(p,'COORDS',{});
@@ -76,13 +79,18 @@ addParameter(p,'N_PERM',200);
 addParameter(p,'PERM','arm');
 addParameter(p,'N_BOOT',1000);
 addParameter(p,'RNG_SEED',7);
-parse(p,varargin{:}); cfg = p.Results; rng(cfg.RNG_SEED);
+parse(p,varargin{:}); cfg = p.Results;
+% rng(seed,'twister'), not rng(seed): parallel workers default to a different
+% generator, so a bare rng(seed) gave DIFFERENT draws in parfor than in a
+% serial session with the same seed. 'twister' is the ordinary session
+% default, so serial results are unchanged.
+rng(cfg.RNG_SEED,'twister');
 assert(any(strcmpi(cfg.PERM,{'arm','subject','both'})), ...
     'run_test02_pairwise: PERM must be ''arm'', ''subject'' or ''both''.');
 isLOSO = strcmpi(cfg.MODE,'loso');
 
 GRP = nps_group_names(); nG = numel(GRP);
-S = load(cfg.MAT); T = S.tbl2;
+if ~isempty(cfg.TBL), T = cfg.TBL; else, S = load(cfg.MAT); T = S.tbl2; end
 if isempty(cfg.COORDS), cfg.COORDS = ica_kept_coords(T); end
 C = cfg.COORDS; k = numel(C);
 
@@ -145,7 +153,17 @@ for b = 1:cfg.N_BOOT
         v = nan(nP,1);
         for q = 1:nP
             o = OOF{q,s};
-            if isempty(o) || o.approx, v(q) = BA(q,s); continue; end
+            if isempty(o), v(q) = BA(q,s); continue; end
+            if isfield(o,'yhatD') && ~isempty(o.yhatD)
+                % full_nmatch: resample studies within EACH subsample draw and
+                % average -- the same estimator as the observed value
+                vv = nan(size(o.yhatD,2),1);
+                for rr = 1:size(o.yhatD,2)
+                    vv(rr) = ba_from_parts(o.yhatD(:,rr), o.scoredD(:,rr) & keepRow, o.pos, o.neg);
+                end
+                v(q) = mean(vv,'omitnan'); continue
+            end
+            if o.approx, v(q) = BA(q,s); continue; end
             v(q) = ba_from_parts(o.yhat, o.scored & keepRow, o.pos, o.neg);
         end
         boot(b,s) = mean(v,'omitnan');
@@ -282,12 +300,18 @@ function [ba, oof] = decode_pair(F, pos, neg, setName, bin, cfg)
 
         case 'full_nmatch'
             % Training rows thinned to the per-band share, averaged over draws.
+            % Each draw's out-of-fold predictions are KEPT so the study
+            % bootstrap can resample them. They used not to be, and the
+            % bootstrap fell back to the observed value in every draw -- a
+            % zero-width CI ([0.526, 0.526]) for this condition.
             v = nan(cfg.N_SUB,1);
+            YD = false(n,cfg.N_SUB); SD = false(n,cfg.N_SUB);
             for r = 1:cfg.N_SUB
-                v(r) = one_pass(F, pos, neg, 'full', true(n,1), cfg, 1/cfg.N_BINS);
+                [v(r), YD(:,r), SD(:,r)] = one_pass(F, pos, neg, 'full', true(n,1), cfg, 1/cfg.N_BINS);
             end
             ba = mean(v,'omitnan');
-            oof = struct('yhat',[],'scored',[],'pos',pos,'neg',neg,'approx',true);
+            oof = struct('yhat',[],'scored',[],'yhatD',YD,'scoredD',SD, ...
+                'pos',pos,'neg',neg,'approx',false);
 
         otherwise
             [ba, yhat, scored] = one_pass(F, pos, neg, setName, true(n,1), cfg, []);

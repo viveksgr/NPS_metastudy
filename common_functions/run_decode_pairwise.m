@@ -64,20 +64,37 @@ function R = run_decode_pairwise(varargin)
 
 p = inputParser;
 addParameter(p,'MAT','datamat.mat');
+% 'TBL' lets a caller hand in a table it has already built (e.g. one with extra
+% derived columns) instead of a path, so no temporary .mat has to be written
+% just to pass data between functions. When given, MAT is ignored.
+addParameter(p,'TBL',[],@(x)isempty(x)||istable(x));
 addParameter(p,'MODE','loso');
 addParameter(p,'KFOLD',5);
 addParameter(p,'COORDS',{});
 addParameter(p,'N_PERM',500);
 addParameter(p,'PERM','arm');
 addParameter(p,'N_BOOT',1000);
+% 'BOOT': how a resampled study set enters balanced accuracy.
+%   'collapse' (historical) -- a study drawn more than once counts ONCE: each
+%              draw is an equally weighted subset of the ~63% of studies drawn,
+%              not a true bootstrap, so the SE comes out too narrow.
+%   'weighted' -- each subject is weighted by how many times its study was
+%              drawn: the standard nonparametric bootstrap.
+% Both consume the RNG identically, so permutations are unaffected.
+addParameter(p,'BOOT','collapse',@(x)any(strcmpi(x,{'collapse','weighted'})));
 addParameter(p,'RNG_SEED',7);
-parse(p,varargin{:}); cfg = p.Results; rng(cfg.RNG_SEED);
+parse(p,varargin{:}); cfg = p.Results;
+% rng(seed,'twister'), not rng(seed): parallel workers default to a different
+% generator, so a bare rng(seed) gave DIFFERENT draws in parfor than in a
+% serial session with the same seed. 'twister' is the ordinary session
+% default, so serial results are unchanged.
+rng(cfg.RNG_SEED,'twister');
 assert(any(strcmpi(cfg.PERM,{'arm','subject','both'})), ...
     'run_decode_pairwise: PERM must be ''arm'', ''subject'' or ''both''.');
 isLOSO = strcmpi(cfg.MODE,'loso');
 
 GRP = nps_group_names(); nG = numel(GRP);
-S = load(cfg.MAT); T = S.tbl2;
+if ~isempty(cfg.TBL), T = cfg.TBL; else, S = load(cfg.MAT); T = S.tbl2; end
 if isempty(cfg.COORDS), cfg.COORDS = ica_kept_coords(T); end
 C = cfg.COORDS;
 
@@ -124,11 +141,18 @@ bootG = nan(cfg.N_BOOT, nG); bootO = nan(cfg.N_BOOT,1);
 us = categories(sid);
 for b = 1:cfg.N_BOOT
     pick = us(randi(numel(us), numel(us), 1));
-    keepRow = false(N,1);
-    for i = 1:numel(pick), keepRow = keepRow | (sid==pick{i}); end
+    keepRow = false(N,1); cnt = zeros(N,1);
+    for i = 1:numel(pick)
+        m = (sid==pick{i}); keepRow = keepRow | m; cnt(m) = cnt(m) + 1;
+    end
     pb = nan(nP,1);
-    for q = 1:nP, pb(q) = ba_from_parts(OOF(q).yhat, OOF(q).scored & keepRow, ...
-                                        OOF(q).pos, OOF(q).neg); end
+    if strcmpi(cfg.BOOT,'weighted')
+        for q = 1:nP, pb(q) = ba_weighted(OOF(q).yhat, OOF(q).scored, ...
+                                          OOF(q).pos, OOF(q).neg, cnt); end
+    else
+        for q = 1:nP, pb(q) = ba_from_parts(OOF(q).yhat, OOF(q).scored & keepRow, ...
+                                            OOF(q).pos, OOF(q).neg); end
+    end
     [bootO(b), bg] = aggregate(pb, ia, ib, nG);
     bootG(b,:) = bg(:)';
 end
@@ -144,12 +168,13 @@ for a = 1:max(armIdx), armLab(a) = ytrue(find(armIdx==a,1)); end
 
 if strcmpi(cfg.PERM,'both'), schemeList = {'arm','subject'}; else, schemeList = {lower(cfg.PERM)}; end
 permOut = struct('scheme',{},'floorGrp',{},'floor',{},'pGrp',{},'pOverall',{}, ...
-                 'floorPair',{},'pPair',{});
+                 'floorPair',{},'pPair',{},'nullO',{},'nullG',{},'permSig',{});
 for q = 1:numel(schemeList)
     if cfg.N_PERM <= 0, break; end
     sch = schemeList{q};
     fprintf('  permutation floor (%s-level labels, %d reps)...\n', sch, cfg.N_PERM);
     nullG = nan(cfg.N_PERM,nG); nullO = nan(cfg.N_PERM,1); nullP = nan(cfg.N_PERM,nP);
+    permSig = nan(cfg.N_PERM,1);
     for r = 1:cfg.N_PERM
         switch sch
             case 'arm'
@@ -158,6 +183,12 @@ for q = 1:numel(schemeList)
             case 'subject'
                 gp = g(randperm(N));
         end
+        % Cheap deterministic fingerprint of THIS shuffle. Two runs meant to be
+        % paired must produce identical signatures; if they do not, their RNG
+        % streams diverged (different N_BOOT, N_PERM, seed or row set) and any
+        % paired difference test over their nulls is invalid. Checked, not
+        % assumed -- the divergence is otherwise completely silent.
+        permSig(r) = mod(sum(double(gp(:))' .* (1:N)), 2^31);
         pb = all_pairs(F, gp, GRP, ia, ib);
         nullP(r,:) = pb(:)';
         [nullO(r), ng] = aggregate(pb, ia, ib, nG);
@@ -185,6 +216,15 @@ for q = 1:numel(schemeList)
         end
     end
     permOut(e).pPair = pp;
+    % Keep the whole null distribution, not just its mean. Two runs that share
+    % RNG_SEED, row set, arm structure, N_BOOT and N_PERM draw the SAME shuffle
+    % on replicate r, so their nullO vectors are paired element by element. That
+    % is what lets a caller test a DIFFERENCE between two runs (e.g. full vs
+    % null-space decoding of one basis) instead of eyeballing two marginal
+    % p-values, which is the difference-between-significances fallacy.
+    permOut(e).nullO = nullO;
+    permOut(e).nullG = nullG;
+    permOut(e).permSig = permSig;
 end
 
 % ---------------- pack (plotDecodeByGroup-compatible) ----------------
@@ -192,6 +232,12 @@ R = struct();
 R.GRP = GRP;
 R.AccMean = AccMean; R.AccSE = AccSE; R.AccCI = AccCI;
 R.OverallMean = OverallMean; R.OverallSE = OverallSE; R.OverallCI = OverallCI;
+% The bootstrap DRAWS, not just their SD. Two runs that share RNG_SEED, rows
+% and N_BOOT resample the same studies on draw b (the bootstrap runs before the
+% permutations), so a caller can form the SE of a DIFFERENCE between runs as
+% std(BootOverall_A - BootOverall_B) -- a paired SE -- rather than combining two
+% marginal SEs as if the runs were independent.
+R.BootOverall = bootO; R.BootGrp = bootG;
 % dots: the pair accuracies behind each bar (plotDecodeByGroup calls these
 % studyByGroup/studyOverall because in run_decode_study they are per-study)
 R.studyByGroup = arrayfun(@(i) PairBA((ia==i)|(ib==i)), 1:nG, 'UniformOutput',false);
@@ -205,6 +251,7 @@ R.pGrpPerm = nan(nG,1); R.pOverallPerm = NaN;
 R.PairNames = pairNames; R.PairBA = PairBA;
 R.PairI = ia; R.PairJ = ib;     % group indices per pair, for the 8x8 matrix
 R.PairFloor = nan(nP,1); R.PairP = nan(nP,1);
+R.PermNullOverall = []; R.PermNullGrp = []; R.PermSig = [];
 if ~isempty(permOut)
     R.PermScheme   = permOut(1).scheme;
     R.PermFloorGrp = permOut(1).floorGrp;
@@ -213,6 +260,9 @@ if ~isempty(permOut)
     R.pOverallPerm = permOut(1).pOverall;
     R.PairFloor    = permOut(1).floorPair;
     R.PairP        = permOut(1).pPair;
+    R.PermNullOverall = permOut(1).nullO;   % N_PERM x 1, paired across runs
+    R.PermNullGrp     = permOut(1).nullG;   % N_PERM x nG
+    R.PermSig         = permOut(1).permSig; % shuffle fingerprints, for pairing
     if numel(permOut) > 1
         R.Perm2Scheme = permOut(2).scheme;
         R.Perm2FloorGrp = permOut(2).floorGrp; R.Perm2Floor = permOut(2).floor;
@@ -313,6 +363,13 @@ function pred = lda2(Ftr, ytr, Fte)
     Sw = cov([Ftr(ytr,:)-m1; Ftr(~ytr,:)-m0]) + 1e-6*eye(size(Ftr,2));
     wv = Sw\(m1-m0)';
     pred = (Fte*wv) > 0.5*(m0+m1)*wv;
+end
+
+function ba = ba_weighted(yhat, scored, pos, neg, w)
+% Balanced accuracy with each subject weighted by its study's bootstrap count.
+    mp = scored & pos & w > 0; mn = scored & neg & w > 0;
+    if ~any(mp) || ~any(mn), ba = NaN; return, end
+    ba = 0.5*( sum(w(mp).*yhat(mp))/sum(w(mp)) + sum(w(mn).*~yhat(mn))/sum(w(mn)) );
 end
 
 function ba = ba_from_parts(yhat, scored, pos, neg)

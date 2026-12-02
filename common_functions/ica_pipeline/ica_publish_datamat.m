@@ -52,6 +52,11 @@ out = cfg.To;
 
 BASE = {'StudyID','StudyLabel','Cognitive','Conditioning','Control','Mindfulness', ...
         'Placebo','Placebo_C','Remifentanil','Social','analgesia','NPS','SIIPS'};
+% Optional base columns that build_dataframes step 7 appends after the
+% required 13 (the pos/neg ROI axes, carried so decoding can use them as
+% features). Present in tables built after that change, absent in older
+% snapshots, so they are checked in order but not required.
+BASE_OPT = {'CPos','CNeg'};
 NBASE = numel(BASE);
 
 assert(exist(cfg.From,'file')==2, ...
@@ -69,11 +74,18 @@ nm = v(1:NBASE);
 bad = find(~strcmp(nm, BASE));
 if ~isempty(bad)
     error('ica_publish_datamat:baseLayout', ...
-        ['base column %d is ''%s'', expected ''%s''. run_displays slices ' ...
-         'columns positionally (14:end-1), so the base block must be exactly ' ...
-         'these %d columns in this order.'], ...
-        bad(1), nm{bad(1)}, BASE{bad(1)}, NBASE);
+        ['base column %d is ''%s'', expected ''%s''. The base block must be ' ...
+         'exactly these %d columns in this order, optionally followed by ' ...
+         '%s, and then IC1..ICK.'], ...
+        bad(1), nm{bad(1)}, BASE{bad(1)}, NBASE, strjoin(BASE_OPT,'/'));
 end
+% consume whichever optional base columns are present, in order
+nOpt = 0;
+while nOpt < numel(BASE_OPT) && numel(v) > NBASE+nOpt && ...
+        strcmp(v{NBASE+nOpt+1}, BASE_OPT{nOpt+1})
+    nOpt = nOpt + 1;
+end
+NBASE = NBASE + nOpt;
 icv = v(NBASE+1:end);
 icn = cellfun(@(x) sscanf(x,'IC%d'), icv, 'UniformOutput', false);
 assert(all(cellfun(@isscalar, icn)) && isequal(cell2mat(icn), 1:numel(icv)), ...
@@ -84,7 +96,8 @@ K = numel(icv);
 % ---- what run_displays will actually use, vs what was retained ---------
 sliced = v(NBASE+1:end-1);                        % its 14:end-1
 fprintf('[publish] %s\n', cfg.From);
-fprintf('  tbl2 %d x %d  (%d base + IC1..IC%d)\n', height(T), width(T), NBASE, K);
+fprintf('  tbl2 %d x %d  (%d base%s + IC1..IC%d)\n', height(T), width(T), NBASE, ...
+    sprintf_if(nOpt>0, ', incl %s', strjoin(BASE_OPT(1:nOpt),'/')), K);
 fprintf('  run_displays'' 14:end-1 slice -> %s\n', strjoin(sliced,' '));
 
 okSlice = true;
@@ -148,4 +161,10 @@ assert(okm, ['ica_publish_datamat: wrote %s but could not move it onto %s (%s) -
     'something is holding the target open.'], tmp, cfg.To, msgm);
 fprintf('  published -> %s  (%s)\n', cfg.To, strjoin(keep,', '));
 fprintf('  run_displays will now read this. Decoding analyses NOT run.\n');
+end
+
+function s = sprintf_if(c, fmt, varargin)
+% sprintf when the condition holds, '' otherwise -- keeps the report line
+% readable without wrapping the fprintf in an if/else.
+if c, s = sprintf(fmt, varargin{:}); else, s = ''; end
 end

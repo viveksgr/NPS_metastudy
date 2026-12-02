@@ -131,6 +131,10 @@ function R = run_decode_study(varargin)
 
 p = inputParser;
 addParameter(p,'MAT','datamat.mat');
+% 'TBL' lets a caller hand in a table it has already built (e.g. one with extra
+% derived columns) instead of a path, so no temporary .mat has to be written
+% just to pass data between functions. When given, MAT is ignored.
+addParameter(p,'TBL',[],@(x)isempty(x)||istable(x));
 addParameter(p,'MODE','loso');
 addParameter(p,'COORDS',{'C1','C2','C3'});
 addParameter(p,'KFOLD',5);
@@ -141,14 +145,18 @@ addParameter(p,'GLMM',true,@islogical);
 addParameter(p,'RNG_SEED',7);
 parse(p,varargin{:});
 cfg = p.Results;
-rng(cfg.RNG_SEED);
+% rng(seed,'twister'), not rng(seed): parallel workers default to a different
+% generator, so a bare rng(seed) gave DIFFERENT draws in parfor than in a
+% serial session with the same seed. 'twister' is the ordinary session
+% default, so serial results are unchanged.
+rng(cfg.RNG_SEED,'twister');
 assert(any(strcmpi(cfg.PERM,{'arm','subject','both'})), ...
     'run_decode_study: PERM must be ''arm'', ''subject'' or ''both''.');
 
 GRP = nps_group_names();
 nG = numel(GRP);
 
-S = load(cfg.MAT); T = S.tbl2;
+if ~isempty(cfg.TBL), T = cfg.TBL; else, S = load(cfg.MAT); T = S.tbl2; end
 D = T{:,GRP}; [~,gi] = max(D,[],2);
 g   = categorical(gi,1:nG,GRP);
 sid = removecats(categorical(T.StudyID));   % numeric w/ gaps -> ID semantics
@@ -217,12 +225,13 @@ for a = 1:max(armIdx), armLab(a) = ytrue(find(armIdx==a,1)); end
 schemes = lower(cfg.PERM);
 if strcmp(schemes,'both'), schemeList = {'arm','subject'}; else, schemeList = {schemes}; end
 permOut = struct('scheme',{},'grp',{},'overall',{},'floorGrp',{},'floor',{}, ...
-                 'pGrp',{},'pOverall',{});
+                 'pGrp',{},'pOverall',{},'permSig',{});
 for q = 1:numel(schemeList)
     sch = schemeList{q};
     if cfg.N_PERM <= 0, break; end
     fprintf('  permutation floor (%s-level labels, %d reps)...\n', sch, cfg.N_PERM);
     pG = nan(cfg.N_PERM, nG); pO = nan(cfg.N_PERM,1);
+    permSig = nan(cfg.N_PERM,1);
     for r = 1:cfg.N_PERM
         switch sch
             case 'arm'
@@ -231,6 +240,12 @@ for q = 1:numel(schemeList)
             case 'subject'
                 gp = g(randperm(N));
         end
+        % Deterministic fingerprint of THIS shuffle, so two runs meant to be
+        % compared as a pair (e.g. a basis before vs after removing its relief
+        % axis) can VERIFY they drew the same labels rather than assume it.
+        % Divergent RNG streams are otherwise completely silent. See
+        % run_basis_nullspace.
+        permSig(r) = mod(sum(double(gp(:))' .* (1:N)), 2^31);
         [yh, sc] = decode_pass(X, gp, foldTe, cfg.PRIOR);
         yt = string(gp); cor = sc & (yh==yt);
         [oM, aM] = study_stats(cor, sc, yt, sid, studies, GRP);
@@ -251,6 +266,7 @@ for q = 1:numel(schemeList)
         end
     end
     permOut(e).pGrp = pgp;
+    permOut(e).permSig = permSig;
 end
 
 % ---------- mixed-effects logistic on the subject-level outcome ----------
@@ -280,11 +296,12 @@ R.yhat = yhat; R.ytrue = ytrue; R.scored = scored; R.correct = correct;
 R.grpIdx = double(g);
 R.MODE = cfg.MODE; R.COORDS = cfg.COORDS; R.PRIOR = cfg.PRIOR;
 
-R.PermScheme = ''; R.PermGrp = []; R.PermOverall = [];
+R.PermScheme = ''; R.PermGrp = []; R.PermOverall = []; R.PermSig = [];
 R.PermFloorGrp = nan(nG,1); R.PermFloor = NaN;
 R.pGrpPerm = nan(nG,1); R.pOverallPerm = NaN;
 if ~isempty(permOut)
     R.PermScheme   = permOut(1).scheme;
+    R.PermSig      = permOut(1).permSig;   % shuffle fingerprints, for pairing
     R.PermGrp      = permOut(1).grp;
     R.PermOverall  = permOut(1).overall;
     R.PermFloorGrp = permOut(1).floorGrp;
